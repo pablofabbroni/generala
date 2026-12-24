@@ -1,13 +1,31 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { Dice6, Lock, RotateCcw, Sparkles, Timer, TimerOff } from "lucide-react";
-import { Dice } from "./Dice";
 import { Button } from "@/components/ui/Button";
 import { Category, DiceState, Variants } from "@/types/game";
 import { cn } from "@/lib/utils";
 import { useSound } from "@/hooks/useSound";
 import { detectBestHand } from "@/lib/game/scoreCalculator";
+
+// Lazy-load 3D WebGL solo cuando se entra a la mesa digital (0 bytes en Anotador/Login/Dashboard)
+const Dice3DTable = dynamic(
+    () => import("./Dice3DTable").then((m) => m.Dice3DTable),
+    {
+        ssr: false,
+        loading: () => (
+            <div className="flex h-full w-full items-center justify-center bg-emerald-950/40">
+                <div className="flex flex-col items-center gap-3 text-amber-400/60">
+                    <Dice6 className="h-8 w-8 animate-spin" />
+                    <span className="text-[10px] font-black uppercase tracking-[0.25em]">
+                        Preparando mesa 3D...
+                    </span>
+                </div>
+            </div>
+        ),
+    }
+);
 
 interface DiceTrayProps {
     dice: DiceState[];
@@ -15,7 +33,8 @@ interface DiceTrayProps {
     rollsLeft: number;
     variants: Variants;
     scorecard?: Partial<Record<Category, number>>;
-    onRoll: () => void;
+    rollRequestId?: number;
+    onRollComplete: (resolvedValues: number[]) => void;
     onToggleLock: (index: number) => void;
     onUnlockAll: () => void;
     onRollingChange?: (rolling: boolean) => void;
@@ -26,23 +45,14 @@ interface DiceTrayProps {
     onToggleAutoTimer?: () => void;
 }
 
-function getScatterAngle(index: number, rollKey: number): number {
-    const seed = ((index + 1) * 37 + (rollKey + 1) * 53) % 25;
-    return seed - 12; // -12deg a +12deg
-}
-
-function getScatterY(index: number, rollKey: number): number {
-    const seed = ((index + 3) * 23 + (rollKey + 1) * 19) % 20;
-    return seed - 10; // -10px a +10px
-}
-
 export function DiceTray({
     dice,
     lockOrder,
     rollsLeft,
     variants,
     scorecard,
-    onRoll,
+    rollRequestId = 0,
+    onRollComplete,
     onToggleLock,
     onUnlockAll,
     onRollingChange,
@@ -53,34 +63,31 @@ export function DiceTray({
     onToggleAutoTimer,
 }: DiceTrayProps) {
     const { playSound } = useSound();
-    const [isAnimating, setIsAnimating] = React.useState(false);
+    const [isRolling, setIsRolling] = React.useState(false);
+    const [localRollId, setLocalRollId] = React.useState(0);
 
-    // Detectar cada lanzamiento (humano o CPU) por los rollKey
-    const rollSignature = dice.map((d) => d.rollKey ?? 0).join("-");
-    const prevSignatureRef = React.useRef(rollSignature);
+    const effectiveRollRequestId = rollRequestId + localRollId;
 
-    React.useEffect(() => {
-        if (prevSignatureRef.current !== rollSignature && rollsLeft < 3) {
-            prevSignatureRef.current = rollSignature;
-            setIsAnimating(true);
-            onRollingChange?.(true);
-            playSound("diceRoll");
-            // 950ms cubre la caída escalonada de los 5 dados (680ms..900ms + pequeño delay)
-            const timer = setTimeout(() => {
-                setIsAnimating(false);
-                onRollingChange?.(false);
-            }, 950);
-            return () => clearTimeout(timer);
-        }
-        prevSignatureRef.current = rollSignature;
-    }, [rollSignature, rollsLeft, playSound, onRollingChange]);
+    const handleRollStart = React.useCallback(() => {
+        setIsRolling(true);
+        onRollingChange?.(true);
+    }, [onRollingChange]);
 
-    const handleRoll = () => {
-        if (disabled || rollsLeft === 0 || isCPU || isAnimating) return;
-        onRoll();
+    const handleRollComplete = React.useCallback(
+        (values: number[]) => {
+            setIsRolling(false);
+            onRollingChange?.(false);
+            onRollComplete(values);
+        },
+        [onRollComplete, onRollingChange]
+    );
+
+    const handleRollButton = () => {
+        if (disabled || rollsLeft === 0 || isCPU || isRolling || allLocked) return;
+        setLocalRollId((n) => n + 1);
     };
 
-    const canToggleLock = !disabled && rollsLeft < 3 && rollsLeft > 0 && !isCPU && !isAnimating;
+    const canToggleLock = !disabled && rollsLeft < 3 && rollsLeft > 0 && !isCPU && !isRolling;
 
     const diceRef = React.useRef(dice);
     diceRef.current = dice;
@@ -101,30 +108,21 @@ export function DiceTray({
         onUnlockAll();
     };
 
-    // Orden real de casilleros ocupados de izquierda a derecha (0, 1, 2, ...)
-    const orderedLockedIndices = React.useMemo(() => {
-        const validFromOrder = (lockOrder || []).filter((i) => dice[i]?.locked);
-        const missing = dice
-            .map((d, i) => (d.locked && !validFromOrder.includes(i) ? i : -1))
-            .filter((i) => i !== -1);
-        return [...validFromOrder, ...missing];
-    }, [dice, lockOrder]);
-
-    const lockedCount = orderedLockedIndices.length;
+    const lockedCount = dice.filter((d) => d.locked).length;
     const allLocked = lockedCount === dice.length;
 
     const diceValuesKey = dice.map((d) => d.value).join("-");
     const detectedHand = React.useMemo(
-        () => (isAnimating ? null : detectBestHand(dice, rollsLeft, variants, scorecard)),
+        () => (isRolling ? null : detectBestHand(dice, rollsLeft, variants, scorecard)),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [diceValuesKey, rollsLeft, variants, scorecard, isAnimating]
+        [diceValuesKey, rollsLeft, variants, scorecard, isRolling]
     );
 
-    const canRollNow = !disabled && rollsLeft > 0 && !isCPU && !isAnimating && !allLocked;
+    const canRollNow = !disabled && rollsLeft > 0 && !isCPU && !isRolling && !allLocked;
 
     return (
         <div className="flex flex-col gap-4 w-full">
-            {/* Encabezado del Riel + Acciones Rápidas (Soltar todos + Reloj) */}
+            {/* Barra Superior: Contador de Dados Guardados + Soltar todos + Reloj */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2">
                     <Lock className="h-3.5 w-3.5 text-amber-400" />
@@ -171,45 +169,22 @@ export function DiceTray({
                 )}
             </div>
 
-            {/* Mesa Unificada: Riel Superior (llenado secuencial de izq. a der.) + Paño Inferior */}
-            <div className="dice-arena-vars relative h-[304px] sm:h-[348px] w-full rounded-[2rem] border border-amber-400/20 bg-emerald-950/35 shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] overflow-hidden">
-                {/* Banda Superior: 5 ranuras sin gap para que translateX(delta * 100%) sea 100% exacto */}
-                <div className="dice-rack absolute inset-x-0 top-0 h-[94px] sm:h-[108px] px-2 sm:px-4 flex items-center">
-                    <div className="grid grid-cols-5 w-full">
-                        {[0, 1, 2, 3, 4].map((slotIdx) => {
-                            const occupied = slotIdx < lockedCount;
-                            return (
-                                <div key={slotIdx} className="flex items-center justify-center px-1">
-                                    <div
-                                        className={cn(
-                                            "h-[66px] w-[66px] sm:h-[82px] sm:w-[82px] rounded-2xl border transition-colors duration-200 flex items-center justify-center",
-                                            occupied
-                                                ? "border-amber-400/45 bg-amber-500/[0.08]"
-                                                : "border-dashed border-white/10 bg-black/30"
-                                        )}
-                                    >
-                                        {!occupied && <div className="h-1.5 w-1.5 rounded-full bg-white/15" />}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                </div>
+            {/* Mesa 3D WebGL (Three.js + cannon-es con física real y clic directo sobre los dados) */}
+            <div className="relative h-[340px] sm:h-[420px] w-full rounded-[2rem] border border-amber-400/25 bg-[#042319] shadow-[inset_0_0_50px_rgba(0,0,0,0.7),0_18px_40px_rgba(0,0,0,0.45)] overflow-hidden">
+                <Dice3DTable
+                    dice={dice}
+                    lockOrder={lockOrder}
+                    rollsLeft={rollsLeft}
+                    rollRequestId={effectiveRollRequestId}
+                    canInteract={canToggleLock}
+                    onToggleLock={handleToggleLock}
+                    onRollStart={handleRollStart}
+                    onRollComplete={handleRollComplete}
+                />
 
-                {/* Filete dorado y marca de agua en la zona del paño */}
-                <div className="pointer-events-none absolute inset-x-3 top-[104px] sm:top-[118px] bottom-3 rounded-[1.4rem] border border-amber-400/15" />
-                <div className="pointer-events-none absolute inset-x-0 top-[94px] sm:top-[108px] bottom-0 flex flex-col items-center justify-center select-none opacity-[0.06]">
-                    <span className="text-3xl sm:text-5xl font-black uppercase italic tracking-[0.25em] text-amber-200">
-                        GENERALA
-                    </span>
-                    <span className="text-[10px] sm:text-xs font-black uppercase tracking-[0.5em] text-amber-200 mt-1">
-                        CASINO CLUB
-                    </span>
-                </div>
-
-                {/* Banner flotante de jugada válida detectada (espera a que terminen de rodar los dados) */}
+                {/* Banner de jugada válida detectada */}
                 {detectedHand && !isCPU && (
-                    <div className="pointer-events-none absolute inset-x-0 top-[106px] sm:top-[120px] z-20 flex justify-center">
+                    <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center">
                         <div
                             className={cn(
                                 "inline-flex items-center gap-2 rounded-full px-4 py-1 text-[11px] font-black uppercase tracking-[0.15em] shadow-xl border",
@@ -227,75 +202,38 @@ export function DiceTray({
                     </div>
                 )}
 
-                {/* Capa Persistente de los 5 Dados (GPU translate3d(X%, Ypx, 0) hacia el casillero secuencial exacto) */}
-                <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-5 px-2 sm:px-4">
-                    {dice.map((die, idx) => {
-                        const isBeforeFirstRoll = rollsLeft === 3 && !isCPU && !isAnimating;
-                        const slotIndex = die.locked ? orderedLockedIndices.indexOf(idx) : -1;
-                        const deltaCols = die.locked && slotIndex >= 0 ? slotIndex - idx : 0;
-
-                        return (
-                            <div key={idx} className="pointer-events-none relative h-full">
-                                <div
-                                    style={{
-                                        transform: die.locked
-                                            ? `translate3d(${deltaCols * 100}%, 14px, 0)`
-                                            : "translate3d(0%, var(--felt-y), 0)",
-                                    }}
-                                    className={cn(
-                                        "pointer-events-none die-glide absolute inset-x-0 top-0 flex justify-center",
-                                        isBeforeFirstRoll && "opacity-45"
-                                    )}
-                                >
-                                    <Dice
-                                        index={idx}
-                                        value={die.value}
-                                        locked={die.locked}
-                                        rolling={isAnimating}
-                                        rollKey={die.rollKey}
-                                        onToggleLock={handleToggleLock}
-                                        disabled={!canToggleLock}
-                                        scatterAngle={isBeforeFirstRoll ? (idx - 2) * 5 : getScatterAngle(idx, die.rollKey)}
-                                        scatterY={isBeforeFirstRoll ? 0 : getScatterY(idx, die.rollKey)}
-                                    />
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-
                 {/* Prompt inicial antes del primer tiro */}
-                {rollsLeft === 3 && !isCPU && !isAnimating && (
-                    <div className="pointer-events-none absolute inset-x-0 top-[110px] sm:top-[128px] z-20 flex justify-center">
-                        <div className="rounded-full bg-black/70 px-5 py-1.5 border border-amber-500/35 shadow-lg">
-                            <span className="text-[11px] font-black text-amber-400 uppercase tracking-[0.18em]">
+                {rollsLeft === 3 && !isCPU && !isRolling && (
+                    <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-20 flex justify-center">
+                        <div className="rounded-full bg-black/75 backdrop-blur-md px-5 py-2 border border-amber-500/40 shadow-2xl">
+                            <span className="text-[11px] font-black text-amber-400 uppercase tracking-[0.2em]">
                                 Tu turno — Lanzá para empezar
                             </span>
                         </div>
                     </div>
                 )}
 
-                {/* Estado discreto al pie del paño */}
-                <div className="pointer-events-none absolute bottom-3 inset-x-0 z-20 text-center">
+                {/* Estado discreto al pie de la mesa 3D */}
+                <div className="pointer-events-none absolute bottom-3 inset-x-0 z-20 text-center px-3">
                     {isCPU ? (
-                        <span className="inline-flex items-center gap-2 rounded-full bg-amber-500/20 border border-amber-500/35 px-4 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 animate-pulse">
+                        <span className="inline-flex items-center gap-2 rounded-full bg-black/70 border border-amber-500/35 px-4 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 animate-pulse">
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                             Turno de la CPU...
                         </span>
-                    ) : isAnimating ? (
-                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/85">
-                            Lanzando dados...
+                    ) : isRolling ? (
+                        <span className="inline-block rounded-full bg-black/55 px-3.5 py-1 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
+                            Rodando sobre el paño...
                         </span>
                     ) : allLocked && rollsLeft > 0 ? (
-                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
+                        <span className="inline-block rounded-full bg-black/55 px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.15em] text-amber-300/95">
                             Todos guardados — Tocá un dado para soltarlo o anotá tu jugada
                         </span>
                     ) : canToggleLock ? (
-                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-100/55">
-                            Tocá cualquier dado para acomodarlo en el riel o devolverlo al paño
+                        <span className="inline-block rounded-full bg-black/45 px-3.5 py-1 text-[10px] font-bold uppercase tracking-[0.15em] text-emerald-100/75">
+                            Tocá cualquier dado 3D para subirlo al riel o bajarlo al paño
                         </span>
                     ) : rollsLeft === 0 ? (
-                        <span className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                        <span className="inline-block rounded-full bg-black/60 px-3.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
                             Sin tiros restantes — Elegí dónde anotar en la planilla
                         </span>
                     ) : null}
@@ -332,7 +270,7 @@ export function DiceTray({
                 <Button
                     size="lg"
                     variant="primary"
-                    onClick={handleRoll}
+                    onClick={handleRollButton}
                     disabled={!canRollNow}
                     className={cn(
                         "w-full sm:w-auto min-w-[230px] rounded-2xl px-8 py-4 text-sm sm:text-base font-black uppercase italic tracking-[0.16em] transition-all active:scale-95",
@@ -341,8 +279,8 @@ export function DiceTray({
                             : "bg-white/5 text-white/35 border border-white/10"
                     )}
                 >
-                    <Dice6 className={cn("mr-2.5 h-5 w-5", isAnimating && "animate-spin")} />
-                    {isAnimating
+                    <Dice6 className={cn("mr-2.5 h-5 w-5", isRolling && "animate-spin")} />
+                    {isRolling
                         ? "Rodando..."
                         : rollsLeft === 3
                           ? "Primer Tiro"

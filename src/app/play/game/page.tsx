@@ -52,6 +52,7 @@ export default function GamePage() {
   const { playSound } = useSound();
   const [isCPUMoving, setIsCPUMoving] = React.useState(false);
   const [isDiceRolling, setIsDiceRolling] = React.useState(false);
+  const [rollRequestId, setRollRequestId] = React.useState(0);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [autoTimerEnabled, setAutoTimerEnabled] = React.useState(true);
   const [countdown, setCountdown] = React.useState<number | null>(null);
@@ -141,7 +142,8 @@ export default function GamePage() {
             await new Promise((r) => setTimeout(r, 450));
           }
           if (!cancelled) {
-            useGameStore.getState().rollDice();
+            // Pedir al motor 3D físico que lance los dados sueltos de la CPU
+            setRollRequestId((n) => n + 1);
           }
         } else if (move.action === "select" && move.category) {
           const potScores = calculatePotentialScores(
@@ -176,7 +178,7 @@ export default function GamePage() {
     };
   }, [gameMode, phase, activePlayerId, rollsLeft, players, playSound]);
 
-  // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual)
+  // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual, pausado mientras ruedan los dados)
   React.useEffect(() => {
     const shouldRunTimer =
       gameMode === "digital" &&
@@ -184,6 +186,7 @@ export default function GamePage() {
       phase === "playing" &&
       isUserTurn &&
       rollsLeft > 0 &&
+      !isDiceRolling &&
       !modal;
 
     if (!shouldRunTimer) {
@@ -201,14 +204,14 @@ export default function GamePage() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [gameMode, autoTimerEnabled, phase, isUserTurn, rollsLeft, activePlayerId, modal]);
+  }, [gameMode, autoTimerEnabled, phase, isUserTurn, rollsLeft, activePlayerId, isDiceRolling, modal]);
 
-  // Auto-lanzamiento real al llegar a 0 (solo modo digital)
+  // Auto-lanzamiento 3D real al llegar a 0 (solo modo digital)
   React.useEffect(() => {
-    if (gameMode === "digital" && autoTimerEnabled && countdown === 0 && isUserTurn && rollsLeft > 0) {
-      rollDice();
+    if (gameMode === "digital" && autoTimerEnabled && countdown === 0 && isUserTurn && rollsLeft > 0 && !isDiceRolling) {
+      setRollRequestId((n) => n + 1);
     }
-  }, [gameMode, autoTimerEnabled, countdown, isUserTurn, rollsLeft, rollDice]);
+  }, [gameMode, autoTimerEnabled, countdown, isUserTurn, rollsLeft, isDiceRolling]);
 
   const isAnalog = gameMode === "analog";
 
@@ -356,12 +359,13 @@ export default function GamePage() {
                 rollsLeft={rollsLeft}
                 variants={variants}
                 scorecard={activeScorecard}
-                onRoll={rollDice}
+                rollRequestId={rollRequestId}
+                onRollComplete={rollDice}
                 onToggleLock={toggleDieLock}
                 onUnlockAll={unlockAllDice}
                 onRollingChange={setIsDiceRolling}
                 disabled={!isUserTurn || isCPUMoving}
-                isCPU={isCPUMoving}
+                isCPU={Boolean(activePlayer?.isCPU)}
                 countdown={countdown}
                 autoTimerEnabled={autoTimerEnabled}
                 onToggleAutoTimer={() => setAutoTimerEnabled((v) => !v)}

@@ -44,7 +44,7 @@ type GameStore = GameState & {
 
   // Game Actions
   startGame: () => void;
-  rollDice: () => void;
+  rollDice: (resolvedValues?: number[]) => void;
   toggleDieLock: (index: number) => void;
   unlockAllDice: () => void;
   selectCategory: (category: Category) => void;
@@ -122,9 +122,20 @@ export const useGameStore = create<GameStore>()(
         lockOrder: [],
       })),
 
-      rollDice: () => set((s) => {
+      rollDice: (resolvedValues?: number[]) => set((s) => {
         if (s.rollsLeft <= 0) return {};
-        const nextDice = rollDiceLogic(s.dice);
+        const nextDice =
+          Array.isArray(resolvedValues) && resolvedValues.length === s.dice.length
+            ? s.dice.map((d, idx) =>
+                d.locked
+                  ? d
+                  : {
+                      ...d,
+                      value: Math.max(1, Math.min(6, Math.round(resolvedValues[idx]))),
+                      rollKey: (d.rollKey ?? 0) + 1,
+                    }
+              )
+            : rollDiceLogic(s.dice);
         return {
           dice: nextDice,
           rollsLeft: s.rollsLeft - 1,
