@@ -20,39 +20,61 @@ body {
 }
 
 @layer utilities {
+  /* Tapete profesional procedural (100% local, cero texturas externas) */
   .casino-felt {
-    background-color: #073b2c;
+    background-color: #064030;
     background-image:
-      radial-gradient(circle at center, rgba(16, 185, 129, 0.1) 0%, transparent 80%),
-      url("https://www.transparenttextures.com/patterns/felt.png");
+      radial-gradient(ellipse 80% 65% at 50% 35%, rgba(16, 185, 129, 0.24) 0%, rgba(6, 78, 59, 0.12) 48%, rgba(2, 24, 18, 0.72) 100%),
+      repeating-linear-gradient(
+        45deg,
+        rgba(255, 255, 255, 0.014) 0px,
+        rgba(255, 255, 255, 0.014) 1px,
+        transparent 1px,
+        transparent 4px
+      ),
+      repeating-linear-gradient(
+        -45deg,
+        rgba(0, 0, 0, 0.04) 0px,
+        rgba(0, 0, 0, 0.04) 1px,
+        transparent 1px,
+        transparent 4px
+      );
     position: relative;
-    box-shadow: inset 0 0 100px rgba(0, 0, 0, 0.5);
+    box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.65);
   }
 
   .casino-vignette {
-    background: radial-gradient(circle at center, transparent 20%, rgba(0, 0, 0, 0.7) 100%);
+    background: radial-gradient(ellipse at center, transparent 35%, rgba(0, 0, 0, 0.58) 100%);
     pointer-events: none;
   }
 
+  /* Marco de caoba y bronce cepillado (100% CSS procedural) */
   .wood-frame {
     background:
-      linear-gradient(rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.3)),
-      url("https://www.transparenttextures.com/patterns/dark-wood.png"),
-      #2d1b0d;
-    border: 12px solid #3d2310;
+      linear-gradient(145deg, #3b2314 0%, #241309 45%, #160b05 100%);
+    border: 2px solid rgba(245, 158, 11, 0.22);
     box-shadow:
-      inset 0 0 40px rgba(0, 0, 0, 0.9),
-      0 30px 60px rgba(0, 0, 0, 0.6),
-      0 0 0 4px #1a0f08;
+      inset 0 2px 4px rgba(255, 224, 178, 0.12),
+      inset 0 -4px 12px rgba(0, 0, 0, 0.8),
+      0 24px 60px rgba(0, 0, 0, 0.75);
     position: relative;
   }
 
+  /* Riel de madera para dados guardados (Hold Rack) */
+  .dice-rack {
+    background: linear-gradient(180deg, rgba(20, 11, 6, 0.88) 0%, rgba(36, 20, 11, 0.92) 100%);
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    box-shadow:
+      inset 0 4px 14px rgba(0, 0, 0, 0.85),
+      0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+
   .text-glow-amber {
-    text-shadow: 0 0 15px rgba(245, 158, 11, 0.6);
+    text-shadow: 0 0 16px rgba(245, 158, 11, 0.55);
   }
 
   .text-glow-emerald {
-    text-shadow: 0 0 15px rgba(16, 185, 129, 0.6);
+    text-shadow: 0 0 16px rgba(16, 185, 129, 0.55);
   }
 
   .scrollbar-hide {
@@ -65,140 +87,16 @@ body {
   }
 }
 
+/* Textura micro-grano SVG inline para el paño */
 .casino-felt::before {
   content: "";
   position: absolute;
   inset: 0;
-  opacity: 0.15;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
+  opacity: 0.12;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   pointer-events: none;
 }
 
-.casino-felt::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at center, transparent 30%, rgba(0, 0, 0, 0.4) 100%);
-  pointer-events: none;
-}
-
-/* Professional 3D Dice Cubes */
-.dice-cube {
-  width: 100%;
-  height: 100%;
-  position: relative;
-  transform-style: preserve-3d;
-  transition: transform 0.6s cubic-bezier(0.17, 0.67, 0.83, 0.67);
-}
-
-.dice-face {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  background: white;
-  border: 1px solid rgba(0, 0, 0, 0.05);
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.05);
-}
-
-/* Face Rotations */
-.face-1 {
-  transform: rotateY(0deg) translateZ(32px);
-}
-
-.face-2 {
-  transform: rotateY(90deg) translateZ(32px);
-}
-
-.face-3 {
-  transform: rotateX(90deg) translateZ(32px);
-}
-
-.face-4 {
-  transform: rotateX(-90deg) translateZ(32px);
-}
-
-.face-5 {
-  transform: rotateY(-90deg) translateZ(32px);
-}
-
-.face-6 {
-  transform: rotateY(180deg) translateZ(32px);
-}
-
-/* Value Rotations (to bring specific face to front) */
-.show-1 {
-  transform: rotateX(0deg) rotateY(0deg);
-}
-
-.show-2 {
-  transform: rotateX(0deg) rotateY(-90deg);
-}
-
-.show-3 {
-  transform: rotateX(-90deg) rotateY(0deg);
-}
-
-.show-4 {
-  transform: rotateX(90deg) rotateY(0deg);
-}
-
-.show-5 {
-  transform: rotateX(0deg) rotateY(90deg);
-}
-
-.show-6 {
-  transform: rotateX(0deg) rotateY(180deg);
-}
-
-@keyframes rolling-3d {
-  0% {
-    transform: rotateX(0deg) rotateY(0deg) rotateZ(0deg) translateY(0);
-  }
-
-  25% {
-    transform: rotateX(180deg) rotateY(90deg) rotateZ(45deg) translateY(-25px) scale(1.1);
-  }
-
-  50% {
-    transform: rotateX(360deg) rotateY(180deg) rotateZ(90deg) translateY(0) scale(1);
-  }
-
-  75% {
-    transform: rotateX(540deg) rotateY(270deg) rotateZ(135deg) translateY(-15px) scale(1.05);
-  }
-
-  100% {
-    transform: rotateX(720deg) rotateY(360deg) rotateZ(180deg) translateY(0);
-  }
-}
-
-@keyframes shine {
-  0% {
-    left: -100%;
-  }
-
-  100% {
-    left: 100%;
-  }
-}
-
-.animate-shine {
-  animation: shine 1.5s infinite;
-}
-
-.perspective-1000 {
-  perspective: 1000px;
-}
-
-.preserve-3d {
-  transform-style: preserve-3d;
-}
-
-/* Glassmorphism primitives */
 .glass-panel {
   @apply bg-white/5 backdrop-blur-md border border-white/10;
 }

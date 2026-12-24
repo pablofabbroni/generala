@@ -2,10 +2,10 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Category, GameState, Player, Variants, GamePhase, DiceState, GameMode } from "@/types/game";
+import type { Category, GameState, Player, Variants, DiceState, GameMode } from "@/types/game";
 import { uid } from "@/lib/utils";
 import { getCategories } from "@/lib/categories";
-import { calculatePotentialScores, isServido } from "@/lib/game/scoreCalculator";
+import { calculatePotentialScores } from "@/lib/game/scoreCalculator";
 import { rollDice as rollDiceLogic, createInitialDice } from "@/lib/game/diceEngine";
 
 const defaultVariants: Variants = {
@@ -16,7 +16,7 @@ const defaultVariants: Variants = {
 };
 
 const defaultPlayers = (): Player[] => ([
-  { id: uid("p"), name: "Jugador 1", color: "#22c55e", isCPU: false },
+  { id: uid("p"), name: "Jugador 1", color: "#10b981", isCPU: false },
   { id: uid("v_cpu"), name: "Jugador 2", color: "#3b82f6", isCPU: false },
 ]);
 
@@ -24,9 +24,17 @@ const initialDice = createInitialDice();
 
 type ModalState = { playerId: string; category: Category } | null;
 
+type ScoreHistoryEntry = {
+  playerId: string;
+  category: Category;
+  previousValue: number | undefined;
+  previousActivePlayerId: string;
+};
+
 type GameStore = GameState & {
   modal: ModalState;
   isMuted: boolean;
+  scoreHistory: ScoreHistoryEntry[];
   toggleMute: () => void;
   setGameMode: (mode: GameMode) => void;
   setVariants: (v: Partial<Variants>) => void;
@@ -42,6 +50,7 @@ type GameStore = GameState & {
   // Scoring Actions (manual entry support)
   setScore: (playerId: string, category: Category, value: number) => void;
   clearScore: (playerId: string, category: Category) => void;
+  undoLastScore: () => void;
 
   openModal: (playerId: string, category: Category) => void;
   closeModal: () => void;
@@ -63,19 +72,20 @@ export const useGameStore = create<GameStore>()(
       modal: null,
       isMuted: false,
       gameMode: "digital",
+      scoreHistory: [],
 
-      toggleMute: () => set((s: any) => ({ isMuted: !s.isMuted })),
-      setGameMode: (gameMode: GameMode) => set((s: GameState) => {
-        // When switching to analog, convert all CPUs to human players
+      toggleMute: () => set((s) => ({ isMuted: !s.isMuted })),
+
+      setGameMode: (gameMode: GameMode) => set((s) => {
         const players = gameMode === "analog"
-          ? s.players.map(p => ({ ...p, isCPU: false }))
+          ? s.players.map((p) => ({ ...p, isCPU: false }))
           : s.players;
         return { gameMode, players };
       }),
 
-      setVariants: (v: Partial<Variants>) => set((s: GameState) => ({ variants: { ...s.variants, ...v } })),
+      setVariants: (v: Partial<Variants>) => set((s) => ({ variants: { ...s.variants, ...v } })),
 
-      setPlayersCount: (n: number) => set((s: GameState) => {
+      setPlayersCount: (n: number) => set((s) => {
         const next = [...s.players];
         const clamped = Math.max(1, Math.min(4, n));
         if (next.length > clamped) next.length = clamped;
@@ -84,30 +94,31 @@ export const useGameStore = create<GameStore>()(
             id: uid("p"),
             name: `Jugador ${next.length + 1}`,
             color: pickDefaultColor(next.length),
-            isCPU: false
+            isCPU: false,
           });
         }
         const nextScores = { ...s.scores };
         for (const p of next) nextScores[p.id] = nextScores[p.id] ?? {};
-        const validIds = new Set(next.map(p => p.id));
+        const validIds = new Set(next.map((p) => p.id));
         for (const id of Object.keys(nextScores)) if (!validIds.has(id)) delete nextScores[id];
         return { players: next, scores: nextScores };
       }),
 
-      updatePlayer: (id: string, patch: Partial<Player>) => set((s: GameState) => ({
-        players: s.players.map((p: Player) => (p.id === id ? { ...p, ...patch } : p)),
+      updatePlayer: (id: string, patch: Partial<Player>) => set((s) => ({
+        players: s.players.map((p) => (p.id === id ? { ...p, ...patch } : p)),
       })),
 
-      startGame: () => set((s: GameState) => ({
+      startGame: () => set((s) => ({
         phase: "playing",
         activePlayerId: s.players[0].id,
         rollsLeft: 3,
-        dice: createInitialDice().map(d => ({ ...d, locked: false })),
-        scores: Object.fromEntries(s.players.map(p => [p.id, {}])),
+        dice: createInitialDice().map((d) => ({ ...d, locked: false })),
+        scores: Object.fromEntries(s.players.map((p) => [p.id, {}])),
         winnerId: null,
+        scoreHistory: [],
       })),
 
-      rollDice: () => set((s: GameState) => {
+      rollDice: () => set((s) => {
         if (s.rollsLeft <= 0) return {};
         const nextDice = rollDiceLogic(s.dice);
         return {
@@ -116,82 +127,132 @@ export const useGameStore = create<GameStore>()(
         };
       }),
 
-      toggleDieLock: (index: number) => set((s: GameState) => {
-        if (s.rollsLeft === 3) return {};
+      toggleDieLock: (index: number) => set((s) => {
+        if (s.rollsLeft === 3 || s.rollsLeft === 0) return {};
         const nextDice = [...s.dice];
         nextDice[index] = { ...nextDice[index], locked: !nextDice[index].locked };
         return { dice: nextDice };
       }),
 
-      selectCategory: (category: Category) => set((s: GameState) => {
-        const potentialScores = calculatePotentialScores(s.dice);
-        const baseScore = potentialScores[category] || 0;
-
-        // Bonus servido (+5) for major games
-        const isGameServido = isServido(s.rollsLeft);
-        const isMajorGame = ["majorStraight", "full", "poker", "generala"].includes(category);
-        const finalScore = baseScore > 0 && isGameServido && isMajorGame ? baseScore + 5 : baseScore;
+      selectCategory: (category: Category) => set((s) => {
+        const currentScorecard = s.scores[s.activePlayerId] || {};
+        const potentialScores = calculatePotentialScores(s.dice, currentScorecard, s.rollsLeft);
+        const finalScore = potentialScores[category] ?? 0;
 
         const nextScores = {
           ...s.scores,
           [s.activePlayerId]: {
-            ...(s.scores[s.activePlayerId] || {}),
-            [category]: finalScore
-          }
+            ...currentScorecard,
+            [category]: finalScore,
+          },
         };
 
-        const currentPlayerIdx = s.players.findIndex(p => p.id === s.activePlayerId);
+        const currentPlayerIdx = s.players.findIndex((p) => p.id === s.activePlayerId);
         const nextPlayerIdx = (currentPlayerIdx + 1) % s.players.length;
         const nextPlayerId = s.players[nextPlayerIdx].id;
 
-        // Check if game is finished
         const categories = getCategories(s.variants);
-        const isFinished = s.players.every((p: Player) =>
-          categories.every((cat) => (p.id === s.activePlayerId && cat === category) || nextScores[p.id]?.[cat] !== undefined)
+        const isFinished = s.players.every((p) =>
+          categories.every((cat) => nextScores[p.id]?.[cat] !== undefined)
         );
 
         return {
           scores: nextScores,
           activePlayerId: nextPlayerId,
           rollsLeft: 3,
-          dice: createInitialDice().map(d => ({ ...d, locked: false })),
+          dice: createInitialDice().map((d) => ({ ...d, locked: false })),
           phase: isFinished ? "gameOver" : "playing",
         };
       }),
 
-      setScore: (playerId: string, category: Category, value: number) => set((s: GameState) => {
+      setScore: (playerId: string, category: Category, value: number) => set((s) => {
+        const prevVal = s.scores[playerId]?.[category];
+        const wasEmpty = prevVal === undefined;
+
         const nextScores = {
           ...s.scores,
           [playerId]: { ...(s.scores[playerId] ?? {}), [category]: value },
         };
 
-        const currentPlayerIdx = s.players.findIndex(p => p.id === s.activePlayerId);
-        const nextPlayerIdx = (currentPlayerIdx + 1) % s.players.length;
-        const nextPlayerId = s.players[nextPlayerIdx].id;
+        // Solo avanzar el turno automáticamente cuando se carga una celda vacía
+        let nextPlayerId = s.activePlayerId;
+        if (wasEmpty) {
+          const baseIdx = s.players.findIndex((p) => p.id === playerId);
+          const idx = baseIdx >= 0 ? baseIdx : s.players.findIndex((p) => p.id === s.activePlayerId);
+          nextPlayerId = s.players[(idx + 1) % s.players.length].id;
+        }
 
-        // Check if game is finished
         const categories = getCategories(s.variants);
-        const isFinished = s.players.every((p: Player) =>
-          categories.every((cat) => (p.id === s.activePlayerId && cat === category) || nextScores[p.id]?.[cat] !== undefined)
+        const isFinished = s.players.every((p) =>
+          categories.every((cat) => nextScores[p.id]?.[cat] !== undefined)
         );
+
+        const nextHistory = [
+          ...s.scoreHistory.slice(-29),
+          {
+            playerId,
+            category,
+            previousValue: prevVal,
+            previousActivePlayerId: s.activePlayerId,
+          },
+        ];
 
         return {
           scores: nextScores,
           activePlayerId: nextPlayerId,
           phase: isFinished ? "gameOver" : "playing",
+          scoreHistory: nextHistory,
         };
       }),
 
-      clearScore: (playerId: string, category: Category) => set((s: GameState) => {
+      clearScore: (playerId: string, category: Category) => set((s) => {
+        const prevVal = s.scores[playerId]?.[category];
         const current = { ...(s.scores[playerId] ?? {}) };
-        delete (current as any)[category];
-        return { scores: { ...s.scores, [playerId]: current } };
+        delete current[category];
+
+        const nextHistory =
+          prevVal !== undefined
+            ? [
+                ...s.scoreHistory.slice(-29),
+                {
+                  playerId,
+                  category,
+                  previousValue: prevVal,
+                  previousActivePlayerId: s.activePlayerId,
+                },
+              ]
+            : s.scoreHistory;
+
+        return {
+          scores: { ...s.scores, [playerId]: current },
+          phase: "playing",
+          scoreHistory: nextHistory,
+        };
       }),
 
-      openModal: (playerId: string, category: Category) => set({ modal: { playerId, category } } as any),
-      closeModal: () => set({ modal: null } as any),
+      undoLastScore: () => set((s) => {
+        if (s.scoreHistory.length === 0) return {};
+        const last = s.scoreHistory[s.scoreHistory.length - 1];
+        const playerScores = { ...(s.scores[last.playerId] ?? {}) };
 
-      resetAll: () => set({
+        if (last.previousValue === undefined) {
+          delete playerScores[last.category];
+        } else {
+          playerScores[last.category] = last.previousValue;
+        }
+
+        return {
+          scores: { ...s.scores, [last.playerId]: playerScores },
+          activePlayerId: last.previousActivePlayerId || s.activePlayerId,
+          phase: "playing",
+          scoreHistory: s.scoreHistory.slice(0, -1),
+        };
+      }),
+
+      openModal: (playerId: string, category: Category) => set({ modal: { playerId, category } }),
+      closeModal: () => set({ modal: null }),
+
+      resetAll: () => set((s) => ({
         phase: "setup",
         variants: defaultVariants,
         players: defaultPlayers(),
@@ -201,24 +262,26 @@ export const useGameStore = create<GameStore>()(
         rollsLeft: 3,
         winnerId: null,
         modal: null,
-      } as any),
+        scoreHistory: [],
+        gameMode: s.gameMode,
+      })),
 
       isFinished: () => {
         const { players, scores, variants } = get();
         const categories = getCategories(variants);
-        return players.every((p: Player) =>
+        return players.every((p) =>
           categories.every((cat) => scores[p.id]?.[cat] !== undefined)
         );
       },
     }),
     {
       name: "generala-v2-store",
-      version: 5,
+      version: 6,
     }
   )
 );
 
 function pickDefaultColor(i: number) {
-  const palette = ["#22c55e", "#3b82f6", "#f59e0b", "#ec4899"];
+  const palette = ["#10b981", "#3b82f6", "#f59e0b", "#ec4899"];
   return palette[i % palette.length];
 }

@@ -1,8 +1,7 @@
 "use client";
 import * as React from "react";
-import { PageContainer } from "@/components/layout/PageContainer";
 import { Button } from "@/components/ui/Button";
-import { ArrowLeft, Crown, Settings, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Calculator, Dices, RotateCcw, Undo2, Volume2, VolumeX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "@/store/gameStore";
 import { ScoreTable } from "@/components/game/ScoreTable";
@@ -43,12 +42,16 @@ export default function GamePage() {
     closeModal,
     modal,
     setScore,
-    clearScore
+    clearScore,
+    undoLastScore,
+    scoreHistory,
   } = useGameStore();
 
   const { playSound } = useSound();
   const [isCPUMoving, setIsCPUMoving] = React.useState(false);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
+  const [autoTimerEnabled, setAutoTimerEnabled] = React.useState(true);
+  const [countdown, setCountdown] = React.useState<number | null>(null);
 
   // CPU score notification state
   const [cpuNotification, setCpuNotification] = React.useState<{
@@ -58,10 +61,9 @@ export default function GamePage() {
     visible: boolean;
   } | null>(null);
 
-  // Ref to scroll to top/game area when CPU starts playing
   const gameTopRef = React.useRef<HTMLDivElement>(null);
 
-  // Initialize game if in setup phase
+  // Inicializar partida si estaba en setup
   React.useEffect(() => {
     if (phase === "setup") {
       startGame();
@@ -69,73 +71,56 @@ export default function GamePage() {
   }, [phase, startGame]);
 
   const activePlayer = players.find((p) => p.id === activePlayerId) || players[0];
-  const isUserTurn = activePlayer && !activePlayer.isCPU;
+  const isUserTurn = Boolean(activePlayer && !activePlayer.isCPU);
 
-  // Auto-scroll to the top of the game area when CPU starts its turn
+  // Auto-scroll en mobile cuando la CPU toma el turno (solo digital)
   React.useEffect(() => {
     if (gameMode !== "digital") return;
     if (activePlayer?.isCPU && !isCPUMoving) {
-      // Small delay to let the transition happen, then scroll up so user sees the dice
-      setTimeout(() => {
+      const t = setTimeout(() => {
         gameTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 300);
+      }, 250);
+      return () => clearTimeout(t);
     }
-  }, [activePlayerId, gameMode]); // eslint-disable-line
+  }, [activePlayerId, gameMode, activePlayer?.isCPU, isCPUMoving]);
 
-  const [countdown, setCountdown] = React.useState<number | null>(null);
-  const countdownRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
-
-  // Start / restart the 10-second auto-roll countdown (only for human turns with rolls remaining)
-  const startCountdown = React.useCallback(() => {
-    if (countdownRef.current) clearInterval(countdownRef.current);
-    setCountdown(10);
-    countdownRef.current = setInterval(() => {
-      setCountdown(prev => {
-        if (prev === null || prev <= 1) {
-          clearInterval(countdownRef.current!);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-  }, []);
-
-  const stopCountdown = React.useCallback(() => {
-    if (countdownRef.current) clearInterval(countdownRef.current);
-    setCountdown(null);
-  }, []);
-
-  // CPU Logic Loop
+  // Lógica de turnos de la CPU (solo en modo digital)
   React.useEffect(() => {
-    if (gameMode === "analog") return;
+    if (gameMode !== "digital") return;
     if (phase === "playing" && activePlayer?.isCPU && !isCPUMoving) {
-      stopCountdown(); // no countdown during CPU turn
+      setCountdown(null);
+      let cancelled = false;
+
       const runCPUMove = async () => {
         setIsCPUMoving(true);
-
-        // Wait 1.8s so dice visually settle before CPU acts
-        await new Promise(r => setTimeout(r, 1800));
+        await new Promise((r) => setTimeout(r, 1100));
+        if (cancelled) return;
 
         const move = getCPUMove(
           dice,
           rollsLeft,
           scores[activePlayer.id] || {},
-          activePlayer.difficulty || "easy",
+          activePlayer.difficulty || "medium",
           variants
         );
 
         if (move.action === "roll") {
-          // Apply CPU lock choices BEFORE rolling
-          if (move.lockIndices && move.lockIndices.length > 0) {
-            for (const idx of move.lockIndices) {
-              toggleDieLock(idx);
+          const desired = new Set(move.lockIndices ?? []);
+          let toggled = false;
+          for (let i = 0; i < dice.length; i++) {
+            const shouldLock = desired.has(i);
+            if (dice[i].locked !== shouldLock && rollsLeft < 3) {
+              toggleDieLock(i);
+              toggled = true;
             }
-            // Brief pause so lock animation is visible
-            await new Promise(r => setTimeout(r, 500));
           }
-          rollDice();
+          if (toggled) {
+            playSound("diceLock");
+            await new Promise((r) => setTimeout(r, 420));
+          }
+          if (!cancelled) rollDice();
         } else if (move.action === "select" && move.category) {
-          const potScores = calculatePotentialScores(dice);
+          const potScores = calculatePotentialScores(dice, scores[activePlayer.id] || {}, rollsLeft);
           const scoreValue = potScores[move.category] ?? 0;
 
           playSound("scoreSelect");
@@ -149,53 +134,99 @@ export default function GamePage() {
           });
 
           setTimeout(() => {
-            setCpuNotification(prev => prev ? { ...prev, visible: false } : null);
-          }, 2500);
+            setCpuNotification((prev) => (prev ? { ...prev, visible: false } : null));
+          }, 2400);
         }
 
-        setIsCPUMoving(false);
+        if (!cancelled) setIsCPUMoving(false);
       };
 
-      runCPUMove();
+      void runCPUMove();
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [phase, activePlayerId, rollsLeft, dice, isCPUMoving, activePlayer, scores, variants, rollDice, selectCategory, toggleDieLock, playSound, gameMode, stopCountdown]); // Added toggleDieLock and stopCountdown
+  }, [
+    phase,
+    activePlayerId,
+    rollsLeft,
+    dice,
+    isCPUMoving,
+    activePlayer,
+    scores,
+    variants,
+    rollDice,
+    selectCategory,
+    toggleDieLock,
+    playSound,
+    gameMode,
+  ]);
 
-  // Countdown logic for human player
+  // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual)
   React.useEffect(() => {
-    if (phase === "playing" && isUserTurn && rollsLeft > 0 && !modal) {
-      startCountdown();
-    } else {
-      stopCountdown();
+    const shouldRunTimer =
+      gameMode === "digital" &&
+      autoTimerEnabled &&
+      phase === "playing" &&
+      isUserTurn &&
+      rollsLeft > 0 &&
+      !modal;
+
+    if (!shouldRunTimer) {
+      setCountdown(null);
+      return;
     }
-  }, [phase, isUserTurn, rollsLeft, modal, startCountdown, stopCountdown]);
 
-  // Handle auto-roll when countdown hits 0
+    setCountdown(10);
+    const interval = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev === null) return null;
+        if (prev <= 1) return 0;
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [gameMode, autoTimerEnabled, phase, isUserTurn, rollsLeft, activePlayerId, modal]);
+
+  // Auto-lanzamiento real al llegar a 0 (solo modo digital)
   React.useEffect(() => {
-    if (countdown === 0) {
+    if (gameMode === "digital" && autoTimerEnabled && countdown === 0 && isUserTurn && rollsLeft > 0) {
       rollDice();
-      startCountdown(); // Restart after auto-roll
     }
-  }, [countdown, rollDice, startCountdown]);
+  }, [gameMode, autoTimerEnabled, countdown, isUserTurn, rollsLeft, rollDice]);
 
-  const potentialScores = React.useMemo(() => calculatePotentialScores(dice), [dice]);
+  const activeScorecard = activePlayer ? scores[activePlayer.id] || {} : {};
+  const potentialScores = React.useMemo(
+    () => calculatePotentialScores(dice, activeScorecard, rollsLeft),
+    [dice, activeScorecard, rollsLeft]
+  );
+
   const ranking = React.useMemo(() => getRanking(players, scores, variants), [players, scores, variants]);
-  const formattedRanking = React.useMemo(() => ranking.map(r => ({
-    playerId: r.id,
-    name: r.name,
-    color: r.color,
-    total: r.total
-  })), [ranking]);
+  const formattedRanking = React.useMemo(
+    () =>
+      ranking.map((r) => ({
+        playerId: r.id,
+        name: r.name,
+        color: r.color,
+        total: r.total,
+      })),
+    [ranking]
+  );
 
   const selectedPlayer = players.find((p) => p.id === modal?.playerId) ?? null;
   const selectedCategory = (modal?.category ?? null) as Category | null;
-  const currentValue = selectedPlayer && selectedCategory ? scores[selectedPlayer.id]?.[selectedCategory] : undefined;
+  const currentValue =
+    selectedPlayer && selectedCategory ? scores[selectedPlayer.id]?.[selectedCategory] : undefined;
 
   if (phase === "setup") return null;
 
+  const isAnalog = gameMode === "analog";
+
   return (
     <TableFelt>
-      {/* CPU Score Notification */}
-      {cpuNotification && (
+      {/* Notificación de jugada de la CPU */}
+      {cpuNotification && !isAnalog && (
         <CPUScoreNotification
           playerName={cpuNotification.playerName}
           category={cpuNotification.category}
@@ -204,108 +235,135 @@ export default function GamePage() {
         />
       )}
 
-      {/* Countdown Timer Visual */}
-      {countdown !== null && (
-        <div className="fixed bottom-32 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none">
-          <div className="text-amber-500 font-black text-4xl animate-pulse [text-shadow:0_0_20px_rgba(245,158,11,0.5)]">
-            {countdown}
+      <div ref={gameTopRef} className="mx-auto max-w-[1440px] space-y-5 pb-12">
+        {/* Barra superior de mesa */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowExitConfirm(true)}
+              className="bg-black/35 hover:bg-black/55 border border-white/10"
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              Salir
+            </Button>
+
+            <div className="hidden sm:inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-black/35 px-3.5 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
+              {isAnalog ? <Calculator className="h-3.5 w-3.5" /> : <Dices className="h-3.5 w-3.5" />}
+              {isAnalog ? "Anotador Físico" : "Mesa Casino"}
+            </div>
           </div>
-          <div className="text-[10px] uppercase tracking-[0.2em] font-bold text-white/40">
-            Auto-lanzamiento
-          </div>
-        </div>
-      )}
 
-      {/* Mobile Orientation Warning removed as requested */}
-
-      <PageContainer className="space-y-6 pb-28 max-w-[1600px] mx-auto">
-        {/* Scroll anchor for auto-scroll on CPU turn */}
-        <div ref={gameTopRef} />
-
-        <div className="flex items-center justify-between gap-3 relative z-20">
-          <Button variant="ghost" onClick={() => setShowExitConfirm(true)} className="bg-white/5 hover:bg-white/10 border border-white/5">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Salir
-          </Button>
           <div className="flex items-center gap-2">
+            {isAnalog && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => undoLastScore()}
+                disabled={scoreHistory.length === 0}
+                className="border border-white/10 bg-black/35 hover:bg-black/55"
+                title="Deshacer último puntaje"
+              >
+                <Undo2 className="mr-1.5 h-4 w-4" />
+                Deshacer
+              </Button>
+            )}
+
+            {!isAnalog && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => toggleMute()}
+                className={cn(
+                  "border border-white/10 bg-black/35 hover:bg-black/55",
+                  isMuted ? "text-white/40" : "text-amber-400"
+                )}
+                title={isMuted ? "Activar sonido" : "Silenciar"}
+              >
+                {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </Button>
+            )}
+
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => toggleMute()}
-              className={cn("border border-white/5", isMuted ? "text-white/40" : "text-amber-500")}
+              onClick={() => startGame()}
+              className="border border-white/10 bg-black/35 hover:bg-black/55"
             >
-              {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </Button>
-            <Button variant="secondary" onClick={() => resetAll()} className="border border-white/5">
-              <Settings className="mr-2 h-4 w-4" />
+              <RotateCcw className="mr-1.5 h-4 w-4" />
               Reiniciar
             </Button>
           </div>
         </div>
 
-        <div className={cn(
-          "grid grid-cols-1 gap-8 items-start",
-          gameMode === "digital" ? "lg:grid-cols-12" : "max-w-4xl mx-auto w-full"
-        )}>
-          {/* Main Content: Table area (Only in Digital) */}
-          {gameMode === "digital" && (
-            <div className="lg:col-span-8 space-y-6 order-1"> {/* order-1 on mobile, lg:order-1 implicit/explicit */}
-              <div className="relative group">
-                {/* Spotlight/Glow behind the table area */}
-                <div className="absolute -inset-4 bg-amber-500/5 blur-3xl rounded-full opacity-50 pointer-events-none" />
-                <DiceTray
-                  dice={dice}
-                  rollsLeft={rollsLeft}
-                  onRoll={rollDice}
-                  onToggleLock={toggleDieLock}
-                  disabled={!isUserTurn || isCPUMoving}
-                  isCPU={isCPUMoving}
-                />
+        {/* Layout Principal */}
+        <div
+          className={cn(
+            "grid grid-cols-1 gap-6 items-start",
+            !isAnalog ? "lg:grid-cols-12" : "max-w-3xl mx-auto w-full"
+          )}
+        >
+          {/* Zona de Dados (solo en modo Digital) */}
+          {!isAnalog && (
+            <div className="lg:col-span-7 space-y-4">
+              <div className="flex items-center justify-between">
+                {activePlayer && <TurnIndicator activePlayer={activePlayer} isCPU={isCPUMoving} />}
               </div>
 
-              <div className="lg:hidden">
-                <TurnIndicator activePlayer={activePlayer} isCPU={isCPUMoving} />
-              </div>
+              <DiceTray
+                dice={dice}
+                rollsLeft={rollsLeft}
+                scorecard={activeScorecard}
+                onRoll={rollDice}
+                onToggleLock={toggleDieLock}
+                disabled={!isUserTurn || isCPUMoving}
+                isCPU={isCPUMoving}
+                countdown={countdown}
+                autoTimerEnabled={autoTimerEnabled}
+                onToggleAutoTimer={() => setAutoTimerEnabled((v) => !v)}
+              />
             </div>
           )}
 
-          {/* Sidebar: Scores and Info */}
-          <div className={cn(
-            "space-y-6 order-2", // order-2 on mobile, lg:order-2 below
-            gameMode === "digital" ? "lg:col-span-4 lg:order-2" : "w-full"
-          )}>
-            <div className={cn(gameMode === "digital" ? "hidden lg:block" : "block")}>
-              <TurnIndicator activePlayer={activePlayer} isCPU={isCPUMoving} />
-            </div>
+          {/* Planilla y Marcador */}
+          <div className={cn("space-y-4", !isAnalog ? "lg:col-span-5" : "w-full")}>
+            {isAnalog && activePlayer && (
+              <div className="flex justify-center">
+                <TurnIndicator activePlayer={activePlayer} />
+              </div>
+            )}
 
-            <div className="rounded-3xl bg-zinc-950/40 border border-white/5 backdrop-blur-3xl overflow-hidden shadow-2xl">
-              <ScoreTable
-                players={players}
-                scores={scores}
-                variants={variants}
-                activePlayerId={activePlayerId}
-                potentialScores={isUserTurn && rollsLeft < 3 && gameMode === "digital" ? potentialScores : {}}
-                onCellClick={(pid, cat) => {
-                  if (gameMode === "analog") {
-                    openModal(pid, cat);
-                    return;
-                  }
-                  const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3;
-                  if (canSelect) {
-                    playSound("scoreSelect");
-                    selectCategory(cat);
-                  }
-                }}
-              />
-            </div>
+            <ScoreTable
+              players={players}
+              scores={scores}
+              variants={variants}
+              activePlayerId={activePlayerId}
+              editable={isAnalog}
+              potentialScores={!isAnalog && isUserTurn && rollsLeft < 3 ? potentialScores : {}}
+              onCellClick={(pid, cat) => {
+                if (isAnalog) {
+                  openModal(pid, cat);
+                  return;
+                }
+                const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3;
+                if (canSelect) {
+                  playSound("scoreSelect");
+                  selectCategory(cat);
+                }
+              }}
+            />
 
             <TotalsBar players={players} scores={scores} variants={variants} />
           </div>
         </div>
 
+        {/* Modal de carga/edición para Anotador */}
         <ScoreModal
           open={!!modal}
-          onOpenChange={(v) => { if (!v) closeModal(); }}
+          onOpenChange={(v) => {
+            if (!v) closeModal();
+          }}
           player={selectedPlayer}
           category={selectedCategory}
           variants={variants}
@@ -320,12 +378,14 @@ export default function GamePage() {
           }}
         />
 
+        {/* Modal de Fin de Partida */}
         <GameOverModal
           open={phase === "gameOver"}
-          onOpenChange={(open) => { if (!open) resetAll(); }}
+          onOpenChange={(open) => {
+            if (!open) startGame();
+          }}
           ranking={formattedRanking}
           onNewGame={() => {
-            resetAll();
             startGame();
           }}
           onGoHome={() => {
@@ -334,6 +394,7 @@ export default function GamePage() {
           }}
         />
 
+        {/* Confirmación de salida */}
         <Modal
           open={showExitConfirm}
           onOpenChange={setShowExitConfirm}
@@ -341,7 +402,7 @@ export default function GamePage() {
         >
           <div className="space-y-4">
             <p className="text-sm text-white/60">
-              Si salís ahora perderás todo el progreso de la partida actual. ¿Estás seguro?
+              Si salís ahora perderás el progreso de la partida actual. ¿Estás seguro?
             </p>
             <div className="flex gap-3">
               <Button
@@ -356,7 +417,7 @@ export default function GamePage() {
                 className="flex-1 bg-red-500 hover:bg-red-600 border-red-500/50"
                 onClick={() => {
                   resetAll();
-                  router.push("/dashboard");
+                  router.push(isAnalog ? "/login" : "/dashboard");
                 }}
               >
                 Salir
@@ -364,7 +425,7 @@ export default function GamePage() {
             </div>
           </div>
         </Modal>
-      </PageContainer>
+      </div>
     </TableFelt>
   );
 }

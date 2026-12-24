@@ -9,8 +9,11 @@ import type { Category, Player, Variants } from "@/types/game";
 type Chip = { label: string; value: number; kind?: "normal" | "served" | "strike" };
 
 function faceOptions(face: number): Chip[] {
-  const chips: Chip[] = [{ label: "Tachar", value: 0, kind: "strike" }];
-  for (let k = 1; k <= 6; k++) chips.push({ label: String(face * k), value: face * k });
+  const chips: Chip[] = [{ label: "Tachar (0)", value: 0, kind: "strike" }];
+  // En Generala se juega con 5 dados (máximo 5 veces cada cara)
+  for (let k = 1; k <= 5; k++) {
+    chips.push({ label: String(face * k), value: face * k });
+  }
   return chips;
 }
 
@@ -24,21 +27,67 @@ function categoryChips(category: Category): { chips: Chip[]; allowCustom: boolea
     case "sixes": return { chips: faceOptions(6), allowCustom: true };
 
     case "minorStraight":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "15", value: 15 }, { label: "Servido", value: 20, kind: "served" }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "15", value: 15 },
+          { label: "Servido (20)", value: 20, kind: "served" },
+        ],
+        allowCustom: true,
+      };
     case "majorStraight":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "20", value: 20 }, { label: "Servido", value: 25, kind: "served" }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "20", value: 20 },
+          { label: "Servido (25)", value: 25, kind: "served" },
+        ],
+        allowCustom: true,
+      };
     case "full":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "30", value: 30 }, { label: "Servido", value: 35, kind: "served" }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "30", value: 30 },
+          { label: "Servido (35)", value: 35, kind: "served" },
+        ],
+        allowCustom: true,
+      };
     case "poker":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "40", value: 40 }, { label: "Servido", value: 45, kind: "served" }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "40", value: 40 },
+          { label: "Servido (45)", value: 45, kind: "served" },
+        ],
+        allowCustom: true,
+      };
     case "generala":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "50", value: 50 }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "50", value: 50 },
+        ],
+        allowCustom: true,
+      };
     case "doubleGenerala":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }, { label: "100", value: 100 }], allowCustom: true };
+      return {
+        chips: [
+          { label: "Tachar (0)", value: 0, kind: "strike" },
+          { label: "100", value: 100 },
+        ],
+        allowCustom: true,
+      };
     case "chance":
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }], allowCustom: true };
+      return {
+        chips: [{ label: "Tachar (0)", value: 0, kind: "strike" }],
+        allowCustom: true,
+      };
     default:
-      return { chips: [{ label: "Tachar", value: 0, kind: "strike" }], allowCustom: true };
+      return {
+        chips: [{ label: "Tachar (0)", value: 0, kind: "strike" }],
+        allowCustom: true,
+      };
   }
 }
 
@@ -47,7 +96,6 @@ export function ScoreModal({
   onOpenChange,
   player,
   category,
-  variants,
   currentValue,
   onSave,
   onClear,
@@ -84,12 +132,13 @@ export function ScoreModal({
         <div className="grid grid-cols-2 gap-2">
           <Button
             variant="secondary"
+            disabled={currentValue === undefined}
             onClick={() => {
               onClear();
               onOpenChange(false);
             }}
           >
-            Borrar
+            Borrar casilla
           </Button>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cerrar
@@ -98,36 +147,46 @@ export function ScoreModal({
       }
     >
       <div className="space-y-4">
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: player.color }} />
-          <span className="text-xs text-white/70">Elegí un chip y se guarda automáticamente.</span>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: player.color }} />
+            <span className="text-xs text-white/70">
+              {currentValue !== undefined
+                ? `Valor actual: ${currentValue === 0 ? "Tachado (0)" : `${currentValue} pts`}`
+                : "Tocá una opción para anotar al instante."}
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {chips.map((c) => (
-            <button
-              key={`${c.label}_${c.value}`}
-              type="button"
-              onClick={() => {
-                onSave(c.value);
-                onOpenChange(false);
-              }}
-              className={[
-                "rounded-2xl border px-3 py-2 text-sm transition tabular-nums",
-                c.kind === "strike"
-                  ? "border-rose-400/20 bg-rose-500/10 text-rose-200 hover:bg-rose-500/15"
-                  : c.kind === "served"
-                    ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-100 hover:bg-emerald-400/15"
-                    : "border-white/10 bg-white/5 text-white/85 hover:bg-white/10",
-              ].join(" ")}
-            >
-              {c.label}
-            </button>
-          ))}
+        <div className="grid grid-cols-3 gap-2">
+          {chips.map((c) => {
+            const isSelected = currentValue !== undefined && currentValue === c.value;
+            return (
+              <button
+                key={`${c.label}_${c.value}`}
+                type="button"
+                onClick={() => {
+                  onSave(c.value);
+                  onOpenChange(false);
+                }}
+                className={[
+                  "rounded-2xl border px-3 py-2.5 text-sm font-bold transition tabular-nums active:scale-95",
+                  isSelected ? "ring-2 ring-amber-400" : "",
+                  c.kind === "strike"
+                    ? "border-rose-400/25 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20"
+                    : c.kind === "served"
+                      ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                      : "border-white/10 bg-white/5 text-white/90 hover:bg-white/15",
+                ].join(" ")}
+              >
+                {c.label}
+              </button>
+            );
+          })}
         </div>
 
         {allowCustom ? (
-          <div className="space-y-2">
+          <div className="space-y-2 pt-1">
             <div className="text-xs text-white/60">O ingresá un valor manual</div>
             <div className="flex gap-2">
               <Input
@@ -135,7 +194,7 @@ export function ScoreModal({
                 type="number"
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                placeholder="Ej: 30"
+                placeholder="Ej: 24"
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && valid) {
                     onSave(parsed);
@@ -162,7 +221,7 @@ export function ScoreModal({
         ) : null}
 
         <div className="text-[11px] text-white/45 leading-relaxed">
-          “Servido” representa +5 puntos sobre el valor base (no aplica a Generalas).
+          “Servido” otorga +5 puntos sobre el valor base cuando se logra en el primer tiro (no aplica a Generalas).
         </div>
       </div>
     </Modal>

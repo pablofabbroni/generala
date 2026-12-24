@@ -94,3 +94,4 @@ main().catch((err) => {
   console.error('[Startup] Error fatal:', err)
   process.exit(1)
 })
+
