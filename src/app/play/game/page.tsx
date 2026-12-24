@@ -33,6 +33,7 @@ export default function GamePage() {
     startGame,
     rollDice,
     toggleDieLock,
+    unlockAllDice,
     selectCategory,
     resetAll,
     isMuted,
@@ -206,10 +207,34 @@ export default function GamePage() {
     }
   }, [gameMode, autoTimerEnabled, countdown, isUserTurn, rollsLeft, rollDice]);
 
-  const activeScorecard = activePlayer ? scores[activePlayer.id] || {} : {};
+  const isAnalog = gameMode === "analog";
+
+  const activeScorecard = React.useMemo(
+    () => (activePlayer ? scores[activePlayer.id] || {} : {}),
+    [activePlayer, scores]
+  );
+
+  // Memoizar por los VALORES de los dados (no por locked), así seleccionar/soltar dados no re-renderiza ScoreTable
+  const diceValuesKey = dice.map((d) => d.value).join("-");
   const potentialScores = React.useMemo(
-    () => calculatePotentialScores(dice, activeScorecard, rollsLeft),
-    [dice, activeScorecard, rollsLeft]
+    () => (!isAnalog && isUserTurn && rollsLeft < 3 ? calculatePotentialScores(dice, activeScorecard, rollsLeft) : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAnalog, isUserTurn, diceValuesKey, activeScorecard, rollsLeft]
+  );
+
+  const handleCellClick = React.useCallback(
+    (pid: string, cat: Category) => {
+      if (gameMode === "analog") {
+        openModal(pid, cat);
+        return;
+      }
+      const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3;
+      if (canSelect) {
+        playSound("scoreSelect");
+        selectCategory(cat);
+      }
+    },
+    [gameMode, openModal, activePlayerId, isUserTurn, rollsLeft, playSound, selectCategory]
   );
 
   const ranking = React.useMemo(() => getRanking(players, scores, variants), [players, scores, variants]);
@@ -230,8 +255,6 @@ export default function GamePage() {
     selectedPlayer && selectedCategory ? scores[selectedPlayer.id]?.[selectedCategory] : undefined;
 
   if (phase === "setup") return null;
-
-  const isAnalog = gameMode === "analog";
 
   return (
     <TableFelt>
@@ -328,6 +351,7 @@ export default function GamePage() {
                 scorecard={activeScorecard}
                 onRoll={rollDice}
                 onToggleLock={toggleDieLock}
+                onUnlockAll={unlockAllDice}
                 disabled={!isUserTurn || isCPUMoving}
                 isCPU={isCPUMoving}
                 countdown={countdown}
@@ -351,18 +375,8 @@ export default function GamePage() {
               variants={variants}
               activePlayerId={activePlayerId}
               editable={isAnalog}
-              potentialScores={!isAnalog && isUserTurn && rollsLeft < 3 ? potentialScores : {}}
-              onCellClick={(pid, cat) => {
-                if (isAnalog) {
-                  openModal(pid, cat);
-                  return;
-                }
-                const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3;
-                if (canSelect) {
-                  playSound("scoreSelect");
-                  selectCategory(cat);
-                }
-              }}
+              potentialScores={potentialScores}
+              onCellClick={handleCellClick}
             />
 
             <TotalsBar players={players} scores={scores} variants={variants} />

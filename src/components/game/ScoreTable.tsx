@@ -10,7 +10,7 @@ import { CheckCircle2, Sparkles } from "lucide-react";
 
 const UPPER_SET = new Set<Category>(["ones", "twos", "threes", "fours", "fives", "sixes"]);
 
-export function ScoreTable({
+export const ScoreTable = React.memo(function ScoreTable({
   players,
   scores,
   variants,
@@ -184,4 +184,4 @@ export function ScoreTable({
       </CardContent>
     </Card>
   );
-}
+});

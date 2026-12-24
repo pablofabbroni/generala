@@ -105,6 +105,34 @@ body {
   @apply bg-amber-500/10 backdrop-blur-sm border border-amber-500/20;
 }
 
+/* Animación GPU pura para lanzamiento de dados 2.5D */
+@keyframes casino-die-toss {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  28% {
+    transform: translate3d(0, -34px, 0) rotate(170deg) scale(1.14);
+  }
+  62% {
+    transform: translate3d(0, 5px, 0) rotate(315deg) scale(0.95);
+  }
+  82% {
+    transform: translate3d(0, -9px, 0) rotate(352deg) scale(1.03);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(360deg) scale(1);
+  }
+}
+
+.animate-die-toss {
+  animation: casino-die-toss 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.die-glide {
+  transition: transform 200ms cubic-bezier(0.22, 1.15, 0.36, 1);
+  will-change: transform;
+}
+
 * {
   -webkit-tap-highlight-color: transparent;
 }

@@ -45,6 +45,7 @@ type GameStore = GameState & {
   startGame: () => void;
   rollDice: () => void;
   toggleDieLock: (index: number) => void;
+  unlockAllDice: () => void;
   selectCategory: (category: Category) => void;
 
   // Scoring Actions (manual entry support)
@@ -132,6 +133,12 @@ export const useGameStore = create<GameStore>()(
         const nextDice = [...s.dice];
         nextDice[index] = { ...nextDice[index], locked: !nextDice[index].locked };
         return { dice: nextDice };
+      }),
+
+      unlockAllDice: () => set((s) => {
+        if (s.rollsLeft === 3 || s.rollsLeft === 0) return {};
+        if (!s.dice.some((d) => d.locked)) return {};
+        return { dice: s.dice.map((d) => ({ ...d, locked: false })) };
       }),
 
       selectCategory: (category: Category) => set((s) => {

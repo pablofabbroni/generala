@@ -1,11 +1,12 @@
 "use client";
+import * as React from "react";
 import { Card, CardContent } from "@/components/ui/Card";
 import type { Player, ScoresByPlayer, Variants } from "@/types/game";
 import { PlayerBadge } from "@/components/common/PlayerBadge";
 import { bonus63, totalForPlayer } from "@/lib/scoring";
 import { Crown } from "lucide-react";
 
-export function TotalsBar({ players, scores, variants }: { players: Player[]; scores: ScoresByPlayer; variants: Variants }) {
+export const TotalsBar = React.memo(function TotalsBar({ players, scores, variants }: { players: Player[]; scores: ScoresByPlayer; variants: Variants }) {
   const totals = players.map((p) => ({
     player: p,
     total: totalForPlayer(scores[p.id] ?? {}, variants),
@@ -51,4 +52,4 @@ export function TotalsBar({ players, scores, variants }: { players: Player[]; sc
       </CardContent>
     </Card>
   );
-}
+});
