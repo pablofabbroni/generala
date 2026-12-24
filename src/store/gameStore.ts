@@ -35,6 +35,7 @@ type GameStore = GameState & {
   modal: ModalState;
   isMuted: boolean;
   scoreHistory: ScoreHistoryEntry[];
+  lockOrder: number[];
   toggleMute: () => void;
   setGameMode: (mode: GameMode) => void;
   setVariants: (v: Partial<Variants>) => void;
@@ -74,6 +75,7 @@ export const useGameStore = create<GameStore>()(
       isMuted: false,
       gameMode: "digital",
       scoreHistory: [],
+      lockOrder: [],
 
       toggleMute: () => set((s) => ({ isMuted: !s.isMuted })),
 
@@ -117,6 +119,7 @@ export const useGameStore = create<GameStore>()(
         scores: Object.fromEntries(s.players.map((p) => [p.id, {}])),
         winnerId: null,
         scoreHistory: [],
+        lockOrder: [],
       })),
 
       rollDice: () => set((s) => {
@@ -131,14 +134,24 @@ export const useGameStore = create<GameStore>()(
       toggleDieLock: (index: number) => set((s) => {
         if (s.rollsLeft === 3 || s.rollsLeft === 0) return {};
         const nextDice = [...s.dice];
-        nextDice[index] = { ...nextDice[index], locked: !nextDice[index].locked };
-        return { dice: nextDice };
+        const nextLocked = !nextDice[index].locked;
+        nextDice[index] = { ...nextDice[index], locked: nextLocked };
+
+        const currentOrder = Array.isArray(s.lockOrder)
+          ? s.lockOrder.filter((i) => nextDice[i]?.locked && i !== index)
+          : [];
+        const nextOrder = nextLocked ? [...currentOrder, index] : currentOrder;
+
+        return { dice: nextDice, lockOrder: nextOrder };
       }),
 
       unlockAllDice: () => set((s) => {
         if (s.rollsLeft === 3 || s.rollsLeft === 0) return {};
         if (!s.dice.some((d) => d.locked)) return {};
-        return { dice: s.dice.map((d) => ({ ...d, locked: false })) };
+        return {
+          dice: s.dice.map((d) => ({ ...d, locked: false })),
+          lockOrder: [],
+        };
       }),
 
       selectCategory: (category: Category) => set((s) => {
@@ -168,6 +181,7 @@ export const useGameStore = create<GameStore>()(
           activePlayerId: nextPlayerId,
           rollsLeft: 3,
           dice: createInitialDice().map((d) => ({ ...d, locked: false })),
+          lockOrder: [],
           phase: isFinished ? "gameOver" : "playing",
         };
       }),
@@ -270,6 +284,7 @@ export const useGameStore = create<GameStore>()(
         winnerId: null,
         modal: null,
         scoreHistory: [],
+        lockOrder: [],
         gameMode: s.gameMode,
       })),
 

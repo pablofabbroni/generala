@@ -133,13 +133,13 @@ export function useSound() {
 
             switch (name) {
                 case "diceRoll": {
-                    // Secuencia orgánica de 6 impactos de dados rodando y asentándose sobre el paño
-                    const offsets = [0, 0.045, 0.095, 0.16, 0.24, 0.34];
+                    // Secuencia orgánica extendida (~760ms): salida del cubilete, rebotes y asentamiento escalonado
+                    const offsets = [0, 0.06, 0.13, 0.22, 0.33, 0.46, 0.6, 0.74];
                     offsets.forEach((offset, idx) => {
-                        const decay = 1 - idx * 0.12;
-                        const jitter = 0.88 + Math.random() * 0.25;
-                        playTap(ctx, now + offset, 900 * jitter * pitch, 0.032, 0.11 * decay * vol);
-                        playNoiseBurst(ctx, now + offset, 0.028, 1700 * jitter, 0.07 * decay * vol);
+                        const decay = Math.max(0.32, 1 - idx * 0.09);
+                        const jitter = 0.85 + Math.random() * 0.28;
+                        playTap(ctx, now + offset, 920 * jitter * pitch, 0.036, 0.12 * decay * vol);
+                        playNoiseBurst(ctx, now + offset, 0.03, 1680 * jitter, 0.065 * decay * vol);
                     });
                     break;
                 }

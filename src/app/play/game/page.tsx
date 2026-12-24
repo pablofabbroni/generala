@@ -29,6 +29,7 @@ export default function GamePage() {
     scores,
     activePlayerId,
     dice,
+    lockOrder,
     rollsLeft,
     startGame,
     rollDice,
@@ -50,6 +51,7 @@ export default function GamePage() {
 
   const { playSound } = useSound();
   const [isCPUMoving, setIsCPUMoving] = React.useState(false);
+  const [isDiceRolling, setIsDiceRolling] = React.useState(false);
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [autoTimerEnabled, setAutoTimerEnabled] = React.useState(true);
   const [countdown, setCountdown] = React.useState<number | null>(null);
@@ -105,7 +107,8 @@ export default function GamePage() {
     const runCPUMove = async () => {
       setIsCPUMoving(true);
       try {
-        await new Promise((r) => setTimeout(r, 950));
+        // Dar tiempo a que los dados terminen de rodar y asentarse antes del siguiente paso de la CPU
+        await new Promise((r) => setTimeout(r, rollsLeft === 3 ? 750 : 1250));
         if (cancelled) return;
 
         // Leer siempre el estado más reciente del store
@@ -214,12 +217,15 @@ export default function GamePage() {
     [activePlayer, scores]
   );
 
-  // Memoizar por los VALORES de los dados (no por locked), así seleccionar/soltar dados no re-renderiza ScoreTable
+  // Memoizar por los VALORES de los dados (no por locked), y ocultar preview mientras los dados aún están rodando
   const diceValuesKey = dice.map((d) => d.value).join("-");
   const potentialScores = React.useMemo(
-    () => (!isAnalog && isUserTurn && rollsLeft < 3 ? calculatePotentialScores(dice, activeScorecard, rollsLeft) : {}),
+    () =>
+      !isAnalog && isUserTurn && rollsLeft < 3 && !isDiceRolling
+        ? calculatePotentialScores(dice, activeScorecard, rollsLeft)
+        : {},
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAnalog, isUserTurn, diceValuesKey, activeScorecard, rollsLeft]
+    [isAnalog, isUserTurn, diceValuesKey, activeScorecard, rollsLeft, isDiceRolling]
   );
 
   const handleCellClick = React.useCallback(
@@ -228,13 +234,13 @@ export default function GamePage() {
         openModal(pid, cat);
         return;
       }
-      const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3;
+      const canSelect = pid === activePlayerId && isUserTurn && rollsLeft < 3 && !isDiceRolling;
       if (canSelect) {
         playSound("scoreSelect");
         selectCategory(cat);
       }
     },
-    [gameMode, openModal, activePlayerId, isUserTurn, rollsLeft, playSound, selectCategory]
+    [gameMode, openModal, activePlayerId, isUserTurn, rollsLeft, isDiceRolling, playSound, selectCategory]
   );
 
   const ranking = React.useMemo(() => getRanking(players, scores, variants), [players, scores, variants]);
@@ -346,12 +352,14 @@ export default function GamePage() {
 
               <DiceTray
                 dice={dice}
+                lockOrder={lockOrder}
                 rollsLeft={rollsLeft}
                 variants={variants}
                 scorecard={activeScorecard}
                 onRoll={rollDice}
                 onToggleLock={toggleDieLock}
                 onUnlockAll={unlockAllDice}
+                onRollingChange={setIsDiceRolling}
                 disabled={!isUserTurn || isCPUMoving}
                 isCPU={isCPUMoving}
                 countdown={countdown}

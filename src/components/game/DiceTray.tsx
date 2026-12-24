@@ -11,12 +11,14 @@ import { detectBestHand } from "@/lib/game/scoreCalculator";
 
 interface DiceTrayProps {
     dice: DiceState[];
+    lockOrder: number[];
     rollsLeft: number;
     variants: Variants;
     scorecard?: Partial<Record<Category, number>>;
     onRoll: () => void;
     onToggleLock: (index: number) => void;
     onUnlockAll: () => void;
+    onRollingChange?: (rolling: boolean) => void;
     disabled?: boolean;
     isCPU?: boolean;
     countdown?: number | null;
@@ -36,12 +38,14 @@ function getScatterY(index: number, rollKey: number): number {
 
 export function DiceTray({
     dice,
+    lockOrder,
     rollsLeft,
     variants,
     scorecard,
     onRoll,
     onToggleLock,
     onUnlockAll,
+    onRollingChange,
     disabled,
     isCPU,
     countdown,
@@ -59,12 +63,17 @@ export function DiceTray({
         if (prevSignatureRef.current !== rollSignature && rollsLeft < 3) {
             prevSignatureRef.current = rollSignature;
             setIsAnimating(true);
+            onRollingChange?.(true);
             playSound("diceRoll");
-            const timer = setTimeout(() => setIsAnimating(false), 360);
+            // 950ms cubre la caída escalonada de los 5 dados (680ms..900ms + pequeño delay)
+            const timer = setTimeout(() => {
+                setIsAnimating(false);
+                onRollingChange?.(false);
+            }, 950);
             return () => clearTimeout(timer);
         }
         prevSignatureRef.current = rollSignature;
-    }, [rollSignature, rollsLeft, playSound]);
+    }, [rollSignature, rollsLeft, playSound, onRollingChange]);
 
     const handleRoll = () => {
         if (disabled || rollsLeft === 0 || isCPU || isAnimating) return;
@@ -92,7 +101,16 @@ export function DiceTray({
         onUnlockAll();
     };
 
-    const lockedCount = dice.filter((d) => d.locked).length;
+    // Orden real de casilleros ocupados de izquierda a derecha (0, 1, 2, ...)
+    const orderedLockedIndices = React.useMemo(() => {
+        const validFromOrder = (lockOrder || []).filter((i) => dice[i]?.locked);
+        const missing = dice
+            .map((d, i) => (d.locked && !validFromOrder.includes(i) ? i : -1))
+            .filter((i) => i !== -1);
+        return [...validFromOrder, ...missing];
+    }, [dice, lockOrder]);
+
+    const lockedCount = orderedLockedIndices.length;
     const allLocked = lockedCount === dice.length;
 
     const diceValuesKey = dice.map((d) => d.value).join("-");
@@ -153,30 +171,34 @@ export function DiceTray({
                 )}
             </div>
 
-            {/* Mesa Unificada: Riel Superior (5 carriles) + Paño Inferior (sin desmontar nunca los dados) */}
-            <div className="relative h-[296px] sm:h-[344px] w-full rounded-[2rem] border border-amber-400/20 bg-emerald-950/35 shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] overflow-hidden">
-                {/* Banda Superior: Riel de Madera y Bronce */}
-                <div className="dice-rack absolute inset-x-0 top-0 h-[92px] sm:h-[108px] px-2 sm:px-5 flex items-center">
-                    <div className="grid grid-cols-5 gap-2 sm:gap-3 w-full">
-                        {dice.map((die, idx) => (
-                            <div
-                                key={idx}
-                                className={cn(
-                                    "mx-auto h-[68px] w-[68px] sm:h-[82px] sm:w-[82px] rounded-2xl border transition-colors duration-200 flex items-center justify-center",
-                                    die.locked
-                                        ? "border-amber-400/45 bg-amber-500/[0.08]"
-                                        : "border-dashed border-white/10 bg-black/30"
-                                )}
-                            >
-                                {!die.locked && <div className="h-1.5 w-1.5 rounded-full bg-white/15" />}
-                            </div>
-                        ))}
+            {/* Mesa Unificada: Riel Superior (llenado secuencial de izq. a der.) + Paño Inferior */}
+            <div className="dice-arena-vars relative h-[304px] sm:h-[348px] w-full rounded-[2rem] border border-amber-400/20 bg-emerald-950/35 shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] overflow-hidden">
+                {/* Banda Superior: 5 ranuras sin gap para que translateX(delta * 100%) sea 100% exacto */}
+                <div className="dice-rack absolute inset-x-0 top-0 h-[94px] sm:h-[108px] px-2 sm:px-4 flex items-center">
+                    <div className="grid grid-cols-5 w-full">
+                        {[0, 1, 2, 3, 4].map((slotIdx) => {
+                            const occupied = slotIdx < lockedCount;
+                            return (
+                                <div key={slotIdx} className="flex items-center justify-center px-1">
+                                    <div
+                                        className={cn(
+                                            "h-[66px] w-[66px] sm:h-[82px] sm:w-[82px] rounded-2xl border transition-colors duration-200 flex items-center justify-center",
+                                            occupied
+                                                ? "border-amber-400/45 bg-amber-500/[0.08]"
+                                                : "border-dashed border-white/10 bg-black/30"
+                                        )}
+                                    >
+                                        {!occupied && <div className="h-1.5 w-1.5 rounded-full bg-white/15" />}
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
                 </div>
 
                 {/* Filete dorado y marca de agua en la zona del paño */}
-                <div className="pointer-events-none absolute inset-x-3 top-[102px] sm:top-[118px] bottom-3 rounded-[1.4rem] border border-amber-400/15" />
-                <div className="pointer-events-none absolute inset-x-0 top-[92px] sm:top-[108px] bottom-0 flex flex-col items-center justify-center select-none opacity-[0.06]">
+                <div className="pointer-events-none absolute inset-x-3 top-[104px] sm:top-[118px] bottom-3 rounded-[1.4rem] border border-amber-400/15" />
+                <div className="pointer-events-none absolute inset-x-0 top-[94px] sm:top-[108px] bottom-0 flex flex-col items-center justify-center select-none opacity-[0.06]">
                     <span className="text-3xl sm:text-5xl font-black uppercase italic tracking-[0.25em] text-amber-200">
                         GENERALA
                     </span>
@@ -185,9 +207,9 @@ export function DiceTray({
                     </span>
                 </div>
 
-                {/* Banner flotante de jugada válida detectada (solo variantes activas y casillas abiertas) */}
+                {/* Banner flotante de jugada válida detectada (espera a que terminen de rodar los dados) */}
                 {detectedHand && !isCPU && (
-                    <div className="pointer-events-none absolute inset-x-0 top-[102px] sm:top-[116px] z-20 flex justify-center">
+                    <div className="pointer-events-none absolute inset-x-0 top-[106px] sm:top-[120px] z-20 flex justify-center">
                         <div
                             className={cn(
                                 "inline-flex items-center gap-2 rounded-full px-4 py-1 text-[11px] font-black uppercase tracking-[0.15em] shadow-xl border",
@@ -205,18 +227,23 @@ export function DiceTray({
                     </div>
                 )}
 
-                {/* Capa Persistente de los 5 Dados (GPU translateY puro entre Riel y Paño, 0 desmontajes) */}
-                <div className="absolute inset-0 z-10 grid grid-cols-5 gap-2 sm:gap-3 px-2 sm:px-5">
+                {/* Capa Persistente de los 5 Dados (GPU translate3d(X%, Ypx, 0) hacia el casillero secuencial exacto) */}
+                <div className="pointer-events-none absolute inset-0 z-10 grid grid-cols-5 px-2 sm:px-4">
                     {dice.map((die, idx) => {
                         const isBeforeFirstRoll = rollsLeft === 3 && !isCPU && !isAnimating;
+                        const slotIndex = die.locked ? orderedLockedIndices.indexOf(idx) : -1;
+                        const deltaCols = die.locked && slotIndex >= 0 ? slotIndex - idx : 0;
+
                         return (
-                            <div key={idx} className="relative h-full flex justify-center">
+                            <div key={idx} className="pointer-events-none relative h-full">
                                 <div
+                                    style={{
+                                        transform: die.locked
+                                            ? `translate3d(${deltaCols * 100}%, 14px, 0)`
+                                            : "translate3d(0%, var(--felt-y), 0)",
+                                    }}
                                     className={cn(
-                                        "die-glide absolute top-0",
-                                        die.locked
-                                            ? "translate-y-[14px] sm:translate-y-[14px]"
-                                            : "translate-y-[156px] sm:translate-y-[180px]",
+                                        "pointer-events-none die-glide absolute inset-x-0 top-0 flex justify-center",
                                         isBeforeFirstRoll && "opacity-45"
                                     )}
                                 >
@@ -239,7 +266,7 @@ export function DiceTray({
 
                 {/* Prompt inicial antes del primer tiro */}
                 {rollsLeft === 3 && !isCPU && !isAnimating && (
-                    <div className="pointer-events-none absolute inset-x-0 top-[108px] sm:top-[126px] z-20 flex justify-center">
+                    <div className="pointer-events-none absolute inset-x-0 top-[110px] sm:top-[128px] z-20 flex justify-center">
                         <div className="rounded-full bg-black/70 px-5 py-1.5 border border-amber-500/35 shadow-lg">
                             <span className="text-[11px] font-black text-amber-400 uppercase tracking-[0.18em]">
                                 Tu turno — Lanzá para empezar
@@ -255,13 +282,17 @@ export function DiceTray({
                             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                             Turno de la CPU...
                         </span>
+                    ) : isAnimating ? (
+                        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300/85">
+                            Lanzando dados...
+                        </span>
                     ) : allLocked && rollsLeft > 0 ? (
                         <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90">
                             Todos guardados — Tocá un dado para soltarlo o anotá tu jugada
                         </span>
                     ) : canToggleLock ? (
                         <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-100/55">
-                            Tocá cualquier dado para subirlo al riel o bajarlo al paño
+                            Tocá cualquier dado para acomodarlo en el riel o devolverlo al paño
                         </span>
                     ) : rollsLeft === 0 ? (
                         <span className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
@@ -311,13 +342,15 @@ export function DiceTray({
                     )}
                 >
                     <Dice6 className={cn("mr-2.5 h-5 w-5", isAnimating && "animate-spin")} />
-                    {rollsLeft === 3
-                        ? "Primer Tiro"
-                        : rollsLeft === 0
-                          ? "Elegí tu jugada"
-                          : allLocked
-                            ? "Todos guardados"
-                            : `Lanzar (${rollsLeft})`}
+                    {isAnimating
+                        ? "Rodando..."
+                        : rollsLeft === 3
+                          ? "Primer Tiro"
+                          : rollsLeft === 0
+                            ? "Elegí tu jugada"
+                            : allLocked
+                              ? "Todos guardados"
+                              : `Lanzar (${rollsLeft})`}
                 </Button>
             </div>
         </div>

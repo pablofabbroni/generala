@@ -24,6 +24,11 @@ const PIP_POSITIONS: Record<number, [number, number][]> = {
     6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
 };
 
+function randomOtherFace(prev: number): number {
+    const next = Math.floor(Math.random() * 5) + 1;
+    return next >= prev ? next + 1 : next;
+}
+
 export const Dice = React.memo(function Dice({
     index = 0,
     value,
@@ -38,20 +43,47 @@ export const Dice = React.memo(function Dice({
     const [displayValue, setDisplayValue] = React.useState(value);
     const idSuffix = React.useId().replace(/:/g, "");
 
+    // Duración escalonada por dado (680ms .. 900ms) para que caigan y se frenen de forma orgánica
+    const rollDurationMs = 680 + index * 55;
+
+    // Cadencia desacelerada de caras: gira rápido al principio y se frena hasta caer en el valor final
     React.useEffect(() => {
         if (!rolling || locked) {
             setDisplayValue(value);
             return;
         }
-        const interval = setInterval(() => {
-            setDisplayValue(Math.floor(Math.random() * 6) + 1);
-        }, 55);
-        return () => clearInterval(interval);
-    }, [rolling, locked, value]);
 
-    React.useEffect(() => {
-        if (!rolling) setDisplayValue(value);
-    }, [value, rolling]);
+        let cancelled = false;
+        const timers: ReturnType<typeof setTimeout>[] = [];
+        // Instantes de cambio de cara con desaceleración progresiva
+        const stepDelays = [0, 65, 135, 215, 310, 420, 545];
+        const offset = index * 32;
+
+        stepDelays.forEach((ms) => {
+            const at = ms + offset;
+            if (at < rollDurationMs - 80) {
+                timers.push(
+                    setTimeout(() => {
+                        if (!cancelled) {
+                            setDisplayValue((prev) => randomOtherFace(prev));
+                        }
+                    }, at)
+                );
+            }
+        });
+
+        // Mostrar el valor definitivo justo al asentarse este dado
+        timers.push(
+            setTimeout(() => {
+                if (!cancelled) setDisplayValue(value);
+            }, rollDurationMs - 40)
+        );
+
+        return () => {
+            cancelled = true;
+            timers.forEach(clearTimeout);
+        };
+    }, [rolling, locked, value, rollKey, index, rollDurationMs]);
 
     const pips = PIP_POSITIONS[displayValue] ?? PIP_POSITIONS[1];
 
@@ -67,20 +99,27 @@ export const Dice = React.memo(function Dice({
                     : `translate3d(0, ${scatterY}px, 0) rotate(${scatterAngle}deg) scale(1)`,
             }}
             className={cn(
-                "die-glide group relative h-16 w-16 sm:h-20 sm:w-20 select-none focus:outline-none touch-manipulation",
+                "pointer-events-auto die-glide group relative h-16 w-16 sm:h-20 sm:w-20 select-none focus:outline-none touch-manipulation",
                 disabled ? "cursor-default" : "cursor-pointer active:scale-95"
             )}
         >
-            {/* Contenedor de animación de lanzamiento (solo en dados sueltos) */}
+            {/* Contenedor de lanzamiento 3D-perspective con doble rebote (solo dados sueltos) */}
             <div
                 key={rolling && !locked ? `toss-${rollKey}` : "idle"}
-                style={rolling && !locked ? { animationDelay: `${index * 24}ms` } : undefined}
+                style={
+                    rolling && !locked
+                        ? {
+                              animationDuration: `${rollDurationMs}ms`,
+                              animationDelay: `${index * 28}ms`,
+                          }
+                        : undefined
+                }
                 className={cn(
                     "relative h-full w-full",
                     rolling && !locked && "animate-die-toss"
                 )}
             >
-                {/* Sombra liviana (sin filter: drop-shadow en SVG para mantener 60/120fps) */}
+                {/* Sombra liviana GPU-friendly */}
                 <div
                     className={cn(
                         "pointer-events-none absolute inset-x-1.5 -bottom-1.5 h-3 rounded-full bg-black/60 transition-opacity duration-200",
@@ -88,7 +127,7 @@ export const Dice = React.memo(function Dice({
                     )}
                 />
 
-                {/* Borde brillante dorado sutil al estar guardado */}
+                {/* Halo dorado sutil al estar guardado */}
                 {locked && (
                     <div className="pointer-events-none absolute -inset-1 rounded-[1.2rem] bg-amber-400/20" />
                 )}
@@ -126,10 +165,8 @@ export const Dice = React.memo(function Dice({
                         </radialGradient>
                     </defs>
 
-                    {/* Base 2.5D */}
                     <rect x="4" y="9" width="92" height="88" rx="20" fill={`url(#bevel-${idSuffix})`} />
 
-                    {/* Cara superior principal */}
                     <rect
                         x="4"
                         y="4"
@@ -141,7 +178,6 @@ export const Dice = React.memo(function Dice({
                         strokeWidth={locked ? "3.4" : "1.5"}
                     />
 
-                    {/* Bisel interior */}
                     <rect
                         x="10"
                         y="10"
@@ -153,13 +189,11 @@ export const Dice = React.memo(function Dice({
                         strokeWidth="1.2"
                     />
 
-                    {/* Brillo superior */}
                     <path
                         d="M 22 7 H 78 C 86 7 91 12 91 20 V 34 C 66 26 36 32 9 48 V 20 C 9 12 14 7 22 7 Z"
                         fill={`url(#gloss-${idSuffix})`}
                     />
 
-                    {/* Puntos cóncavos */}
                     {pips.map(([cx, cy], idx) => {
                         const isOne = displayValue === 1;
                         const r = isOne ? 11.5 : 8.4;
