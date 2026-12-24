@@ -1,13 +1,41 @@
 import "./globals.css";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { Navbar } from "@/components/layout/Navbar";
+import NotificationCenter from "@/components/social/NotificationCenter";
+import { PwaRegister } from "@/components/pwa/PwaRegister";
 
 export const metadata: Metadata = {
   title: "Generala Club",
   description: "La mejor experiencia de Generala: Dados 3D, IA avanzada y modo anotador profesional.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "Generala Club",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Generala Club",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
 };
 
-import { Navbar } from "@/components/layout/Navbar";
-import NotificationCenter from "@/components/social/NotificationCenter";
+export const viewport: Viewport = {
+  themeColor: "#09090b",
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+  viewportFit: "cover",
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -21,6 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
           <Navbar />
           <NotificationCenter />
+          <PwaRegister />
           <main className="pt-16">
             {children}
           </main>
