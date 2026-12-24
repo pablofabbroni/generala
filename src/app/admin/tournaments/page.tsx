@@ -1,75 +1,73 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Trophy, Plus, Calendar, Users, DollarSign, Trash2, Edit } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
+import {
+    adminCreateTournamentAction,
+    adminDeleteTournamentAction,
+    adminListTournamentsAction,
+} from '@/lib/actions/tournaments'
 
 export default function AdminTournaments() {
     const [tournaments, setTournaments] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [showCreateModal, setShowCreateModal] = useState(false)
-    const supabase = createClient()
 
     useEffect(() => {
-        fetchTournaments()
+        void fetchTournaments()
     }, [])
 
     const fetchTournaments = async () => {
         setLoading(true)
-        const { data, error } = await supabase
-            .from('tournaments')
-            .select('*')
-            .order('created_at', { ascending: false })
-
-        if (!error) setTournaments(data || [])
-        setLoading(false)
+        try {
+            const data = await adminListTournamentsAction()
+            setTournaments(data || [])
+        } catch (err) {
+            console.error('Error fetching tournaments:', err)
+        } finally {
+            setLoading(false)
+        }
     }
 
     const handleCreateTournament = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         const formData = new FormData(e.currentTarget)
 
-        const newTournament = {
-            name: formData.get('name'),
-            start_at: new Date(formData.get('start_at') as string).toISOString(),
-            min_participants: parseInt(formData.get('min_participants') as string),
-            table_size: parseInt(formData.get('table_size') as string),
-            entry_fee: parseInt(formData.get('entry_fee') as string),
-            prize_pool_amount: parseInt(formData.get('prize_pool_amount') as string),
-            prize_pool_type: formData.get('prize_pool_type') as string,
-            status: 'scheduled',
-            variants: {
-                minorStraight: formData.get('variant_minorStraight') === 'on',
-                doubleGenerala: formData.get('variant_doubleGenerala') === 'on',
-                upperBonus63: formData.get('variant_upperBonus63') === 'on',
-                chance: formData.get('variant_chance') === 'on'
-            }
-        }
-
-        const { error } = await supabase
-            .from('tournaments')
-            .insert([newTournament])
-
-        if (!error) {
+        try {
+            await adminCreateTournamentAction({
+                name: String(formData.get('name') || ''),
+                start_at: new Date(formData.get('start_at') as string).toISOString(),
+                min_participants: parseInt(formData.get('min_participants') as string, 10),
+                table_size: parseInt(formData.get('table_size') as string, 10),
+                entry_fee: parseInt(formData.get('entry_fee') as string || '0', 10),
+                prize_pool_amount: parseInt(formData.get('prize_pool_amount') as string, 10),
+                prize_pool_type: formData.get('prize_pool_type') as string,
+                variants: {
+                    minorStraight: formData.get('variant_minorStraight') === 'on',
+                    doubleGenerala: formData.get('variant_doubleGenerala') === 'on',
+                    upperBonus63: formData.get('variant_upperBonus63') === 'on',
+                    chance: formData.get('variant_chance') === 'on'
+                }
+            })
             setShowCreateModal(false)
             alert('¡Torneo creado con éxito!')
-            fetchTournaments()
-        } else {
-            alert('Error al crear torneo: ' + error.message)
+            await fetchTournaments()
+        } catch (err: any) {
+            alert('Error al crear torneo: ' + (err?.message || 'Error desconocido'))
         }
     }
 
     const deleteTournament = async (id: string) => {
         if (!confirm('¿Seguro que quieres eliminar este torneo?')) return
-        const { error } = await supabase
-            .from('tournaments')
-            .delete()
-            .eq('id', id)
-
-        if (!error) fetchTournaments()
+        try {
+            await adminDeleteTournamentAction(id)
+            await fetchTournaments()
+        } catch (err: any) {
+            alert('Error al eliminar torneo: ' + (err?.message || 'Error desconocido'))
+        }
     }
 
     return (

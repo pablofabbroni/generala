@@ -2,13 +2,18 @@
 
 import Link from 'next/link'
 import { useState, useEffect, useRef } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { Send, Users, MessageSquare, Star, Smile, Search, Loader2, User, X } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
+import { Send, Users, MessageSquare, Star, Smile, Loader2, User, X } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import data from '@emoji-mart/data'
 import Picker from '@emoji-mart/react'
+import { usePresence } from '@/hooks/usePresence'
+import { useRealtimeEvents } from '@/hooks/useRealtimeEvents'
+import {
+    getGlobalMessagesAction,
+    getMessageWithProfileAction,
+    sendGlobalMessageAction,
+} from '@/lib/actions/social'
 
 interface Props {
     profile: any
@@ -17,13 +22,12 @@ interface Props {
 export function CommunityClient({ profile }: Props) {
     const [messages, setMessages] = useState<any[]>([])
     const [newMessage, setNewMessage] = useState('')
-    const [onlineUsers, setOnlineUsers] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
     const [sending, setSending] = useState(false)
     const [showEmojiPicker, setShowEmojiPicker] = useState(false)
     const [isSidebarOpen, setIsSidebarOpen] = useState(false)
     const messagesEndRef = useRef<HTMLDivElement>(null)
-    const supabase = createClient()
+    const { onlinePlayers: onlineUsers } = usePresence(profile?.id)
 
     const scrollToBottom = () => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" })
@@ -36,15 +40,8 @@ export function CommunityClient({ profile }: Props) {
     useEffect(() => {
         const fetchInitialMessages = async () => {
             try {
-                const { data, error } = await supabase
-                    .from('messages')
-                    .select('*, profiles(alias, name, image)')
-                    .eq('type', 'global')
-                    .order('created_at', { ascending: false })
-                    .limit(50)
-
-                if (error) throw error
-                if (data) setMessages(data.reverse())
+                const initial = await getGlobalMessagesAction()
+                setMessages(initial || [])
             } catch (err) {
                 console.error('Error fetching messages:', err)
             } finally {
@@ -52,52 +49,19 @@ export function CommunityClient({ profile }: Props) {
             }
         }
 
-        fetchInitialMessages()
+        void fetchInitialMessages()
+    }, [])
 
-        // Realtime Subscription
-        const channel = supabase
-            .channel('global-chat')
-            .on('postgres_changes', {
-                event: 'INSERT',
-                schema: 'public',
-                table: 'messages',
-                filter: 'type=eq.global'
-            }, async (payload) => {
-                const { data: userData } = await supabase
-                    .from('profiles')
-                    .select('alias, name, image')
-                    .eq('id', payload.new.user_id)
-                    .single()
-
-                const messageWithProfile = { ...payload.new, profiles: userData }
-                setMessages(prev => [...prev, messageWithProfile])
+    useRealtimeEvents(['messages'], async (payload) => {
+        if (payload.event === 'INSERT' && payload.record?.type === 'global') {
+            const fullMsg = await getMessageWithProfileAction(payload.record.id)
+            if (!fullMsg) return
+            setMessages((prev) => {
+                if (prev.some((m) => m.id === fullMsg.id)) return prev
+                return [...prev, fullMsg]
             })
-            .subscribe()
-
-        // Presence Logic
-        const presenceChannel = supabase.channel('online-players')
-        presenceChannel
-            .on('presence', { event: 'sync' }, () => {
-                const state = presenceChannel.presenceState()
-                const players = Object.values(state).flat()
-                setOnlineUsers(players)
-            })
-            .subscribe(async (status) => {
-                if (status === 'SUBSCRIBED') {
-                    await presenceChannel.track({
-                        id: profile.id,
-                        alias: profile.alias,
-                        image: profile.image,
-                        online_at: new Date().toISOString(),
-                    })
-                }
-            })
-
-        return () => {
-            supabase.removeChannel(channel)
-            supabase.removeChannel(presenceChannel)
         }
-    }, [supabase, profile])
+    })
 
     const handleSendMessage = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -106,19 +70,13 @@ export function CommunityClient({ profile }: Props) {
 
         setSending(true)
         try {
-            const { error } = await supabase
-                .from('messages')
-                .insert({
-                    user_id: profile.id,
-                    content: content,
-                    type: 'global'
+            const created = await sendGlobalMessageAction(content)
+            if (created) {
+                setMessages((prev) => {
+                    if (prev.some((m) => m.id === created.id)) return prev
+                    return [...prev, created]
                 })
-
-            if (error) {
-                console.error('Supabase error:', error)
-                throw error
             }
-
             setNewMessage('')
             setShowEmojiPicker(false)
         } catch (err: any) {

@@ -4,12 +4,13 @@ import { resetPassword } from '../forgot-password/actions'
 import { motion } from 'framer-motion'
 import { Lock, Loader2, AlertCircle } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 
-export default function ResetPasswordPage() {
+function ResetPasswordContent() {
     const [loading, setLoading] = useState(false)
     const searchParams = useSearchParams()
     const error = searchParams.get('error')
+    const token = searchParams.get('token') || ''
 
     return (
         <div className="flex min-h-screen items-center justify-center px-4 py-12">
@@ -45,6 +46,7 @@ export default function ResetPasswordPage() {
                     )}
 
                     <form action={resetPassword} onSubmit={() => setLoading(true)} className="space-y-6">
+                        <input type="hidden" name="token" value={token} />
                         <div className="space-y-2">
                             <label className="text-[10px] font-bold uppercase tracking-widest text-white/40 ml-1">Nueva Contraseña</label>
                             <div className="relative group">
@@ -75,5 +77,13 @@ export default function ResetPasswordPage() {
                 </motion.div>
             </div>
         </div>
+    )
+}
+
+export default function ResetPasswordPage() {
+    return (
+        <Suspense fallback={null}>
+            <ResetPasswordContent />
+        </Suspense>
     )
 }

@@ -1,73 +1,47 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
-import { Trophy, Calendar, Users, DollarSign, ArrowLeft, Loader2 } from 'lucide-react'
+import { Trophy, ArrowLeft, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { TournamentCountdown } from '@/components/tournaments/TournamentCountdown'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
+import {
+    getTournamentLobbyDataAction,
+    inscribeTournamentAction,
+} from '@/lib/actions/tournaments'
 
 export default function TournamentLobby() {
     const [tournaments, setTournaments] = useState<any[]>([])
     const [userEntries, setUserEntries] = useState<string[]>([])
     const [loading, setLoading] = useState(true)
     const [user, setUser] = useState<any>(null)
-    const supabase = createClient()
     const router = useRouter()
 
     useEffect(() => {
         const loadInitialData = async () => {
-            const { data: { session } } = await supabase.auth.getSession()
-            if (!session) {
+            const data = await getTournamentLobbyDataAction()
+            if (!data.authenticated) {
                 router.push('/login?redirect=/tournaments')
                 return
             }
-            setUser(session.user)
-            await Promise.all([fetchTournaments(), fetchUserEntries(session.user.id)])
+            setUser(data.user)
+            setTournaments(data.tournaments || [])
+            setUserEntries(data.userEntries || [])
             setLoading(false)
         }
-        loadInitialData()
-    }, [])
-
-    const fetchTournaments = async () => {
-        const { data, error } = await supabase
-            .from('tournaments')
-            .select('*')
-            .in('status', ['scheduled', 'running'])
-            .order('start_at', { ascending: true })
-
-        if (!error) setTournaments(data || [])
-    }
-
-    const fetchUserEntries = async (userId: string) => {
-        const { data, error } = await supabase
-            .from('tournament_entries')
-            .select('tournament_id')
-            .eq('user_id', userId)
-
-        if (!error) setUserEntries(data.map(e => e.tournament_id))
-    }
+        void loadInitialData()
+    }, [router])
 
     const handleInscribe = async (tournament: any) => {
         if (!user) return
-
-        const { error } = await supabase
-            .from('tournament_entries')
-            .insert([{
-                tournament_id: tournament.id,
-                user_id: user.id,
-                paid_entry: true
-            }])
-
-        if (!error) {
-            // Deduct credits (ideally via RPC or trigger, but for now client side for simplicity in POC)
-            await supabase.rpc('deduct_credits', { user_id: user.id, amount: tournament.entry_fee })
-
-            setUserEntries([...userEntries, tournament.id])
-            // In a real app, show a toast here
+        try {
+            await inscribeTournamentAction(tournament.id)
+            setUserEntries((prev) => [...prev, tournament.id])
+        } catch (err: any) {
+            alert(err?.message || 'Error al inscribirse en el torneo')
         }
     }
 

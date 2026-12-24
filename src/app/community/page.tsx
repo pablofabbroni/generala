@@ -1,18 +1,13 @@
-import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
+import { getCurrentProfile, getSession } from "@/lib/auth/server"
 import { CommunityClient } from "../friends/CommunityClient"
 
 export default async function CommunityPage() {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const session = await getSession()
+    if (!session) redirect("/login")
 
-    if (!user) redirect("/login")
-
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single()
+    const profile = await getCurrentProfile()
+    if (!profile) redirect("/login")
 
     return <CommunityClient profile={profile} />
 }

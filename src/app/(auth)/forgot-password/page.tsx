@@ -5,9 +5,9 @@ import { motion } from 'framer-motion'
 import { Mail, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 
-export default function ForgotPasswordPage() {
+function ForgotPasswordContent() {
     const [loading, setLoading] = useState(false)
     const searchParams = useSearchParams()
     const error = searchParams.get('error')
@@ -107,5 +107,13 @@ export default function ForgotPasswordPage() {
                 </motion.div>
             </div>
         </div>
+    )
+}
+
+export default function ForgotPasswordPage() {
+    return (
+        <Suspense fallback={null}>
+            <ForgotPasswordContent />
+        </Suspense>
     )
 }

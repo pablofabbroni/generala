@@ -1,12 +1,18 @@
-import { createClient } from "@/lib/supabase/server"
 import { MessageSquare, Star, Clock, CheckCircle2, User, ExternalLink } from "lucide-react"
+import { isDatabaseConfigured, query } from "@/lib/db"
 
 export default async function AdminFeedbackPage() {
-    const supabase = createClient()
-    const { data: feedbacks } = await supabase
-        .from('feedback')
-        .select('*, profiles(name, email, image)')
-        .order('created_at', { ascending: false })
+    const feedbacks = isDatabaseConfigured()
+        ? (
+              await query(
+                  `SELECT f.*,
+                          json_build_object('name', p.name, 'email', p.email, 'image', p.image) AS profiles
+                   FROM public.feedback f
+                   LEFT JOIN public.profiles p ON p.id = f.user_id
+                   ORDER BY f.created_at DESC`
+              )
+          ).rows
+        : []
 
     return (
         <div className="space-y-8">
@@ -16,7 +22,7 @@ export default async function AdminFeedbackPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-6">
-                {feedbacks?.map((item) => (
+                {feedbacks.map((item) => (
                     <div key={item.id} className="rounded-3xl border border-white/5 bg-zinc-900/50 p-6 backdrop-blur-xl transition-all hover:bg-zinc-900/80">
                         <div className="flex flex-col md:flex-row gap-6">
                             <div className="flex-1 space-y-4">
@@ -39,7 +45,7 @@ export default async function AdminFeedbackPage() {
                                     </div>
                                 </div>
 
-                                <p className="text-white font-medium italic">"{item.message}"</p>
+                                <p className="text-white font-medium italic">&ldquo;{item.message}&rdquo;</p>
 
                                 {item.page && (
                                     <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-white/40">
@@ -81,7 +87,7 @@ export default async function AdminFeedbackPage() {
                     </div>
                 ))}
 
-                {feedbacks?.length === 0 && (
+                {feedbacks.length === 0 && (
                     <div className="flex flex-col items-center justify-center py-20 rounded-3xl border border-dashed border-white/10">
                         <MessageSquare className="h-12 w-12 text-white/10 mb-4" />
                         <p className="text-sm text-white/20 font-bold uppercase tracking-widest">No hay feedback para mostrar</p>

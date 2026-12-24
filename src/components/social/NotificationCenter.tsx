@@ -1,60 +1,59 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Bell, X, Play, UserPlus, Gamepad2 } from 'lucide-react'
+import { Bell, X, Play, Gamepad2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useSound } from '@/hooks/useSound'
+import { useRealtimeEvents } from '@/hooks/useRealtimeEvents'
+import {
+    getUnreadNotificationsAction,
+    markNotificationReadAction,
+} from '@/lib/actions/social'
 
 export default function NotificationCenter() {
     const [notifications, setNotifications] = useState<any[]>([])
-    const supabase = createClient()
+    const [hasSession, setHasSession] = useState(false)
     const router = useRouter()
     const { playSound } = useSound()
 
     useEffect(() => {
         const init = async () => {
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) return
+            try {
+                const meRes = await fetch('/api/auth/me', { cache: 'no-store' })
+                if (!meRes.ok) return
+                const me = await meRes.json()
+                if (!me?.user) return
+                setHasSession(true)
 
-            // Load unread notifications
-            const { data } = await supabase
-                .from('notifications')
-                .select('*')
-                .eq('receiver_id', user.id)
-                .eq('is_read', false)
-                .order('created_at', { ascending: false })
-
-            if (data) setNotifications(data)
-
-            // Subscribe to new notifications
-            const channel = supabase
-                .channel(`notifs-${user.id}`)
-                .on('postgres_changes', {
-                    event: 'INSERT',
-                    schema: 'public',
-                    table: 'notifications',
-                    filter: `receiver_id=eq.${user.id}`
-                }, (payload) => {
-                    setNotifications(prev => [payload.new, ...prev])
-                    playSound('chipClink')
-                })
-                .subscribe()
-
-            return () => {
-                supabase.removeChannel(channel)
+                const data = await getUnreadNotificationsAction()
+                if (data) setNotifications(data)
+            } catch {
+                // ignore
             }
         }
-        init()
-    }, [supabase, playSound])
+        void init()
+    }, [])
+
+    useRealtimeEvents(
+        ['notifications'],
+        (payload) => {
+            if (payload.event === 'INSERT' && payload.record) {
+                setNotifications((prev) => {
+                    if (prev.some((n) => n.id === payload.record.id)) return prev
+                    return [payload.record, ...prev]
+                })
+                playSound('chipClink')
+            }
+        },
+        hasSession
+    )
 
     const handleAccept = async (notif: any) => {
-        // Mark as read
-        await supabase.from('notifications').update({ is_read: true }).eq('id', notif.id)
-        setNotifications(prev => prev.filter(n => n.id !== notif.id))
+        await markNotificationReadAction(notif.id)
+        setNotifications((prev) => prev.filter((n) => n.id !== notif.id))
 
-        if (notif.type === 'room_invite') {
+        if (notif.type === 'room_invite' && notif.payload?.room_id) {
             router.push(`/play/game/${notif.payload.room_id}`)
         } else if (notif.type === 'friend_request') {
             router.push('/friends')
@@ -62,8 +61,8 @@ export default function NotificationCenter() {
     }
 
     const handleDismiss = async (id: string) => {
-        await supabase.from('notifications').update({ is_read: true }).eq('id', id)
-        setNotifications(prev => prev.filter(n => n.id !== id))
+        await markNotificationReadAction(id)
+        setNotifications((prev) => prev.filter((n) => n.id !== id))
     }
 
     if (notifications.length === 0) return null
@@ -71,7 +70,7 @@ export default function NotificationCenter() {
     return (
         <div className="fixed top-24 right-4 z-[100] w-full max-w-sm pointer-events-none">
             <AnimatePresence>
-                {notifications.map((notif, idx) => (
+                {notifications.map((notif) => (
                     <motion.div
                         key={notif.id}
                         initial={{ x: 100, opacity: 0 }}

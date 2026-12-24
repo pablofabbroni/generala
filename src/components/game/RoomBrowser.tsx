@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
-import { Search, Users, Shield, Loader2, Plus, ArrowRight, Trophy } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
+import { Search, Shield, Loader2, Plus, ArrowRight } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useRouter } from 'next/navigation'
+import { listActiveRoomsAction, searchRoomByCodeAction } from '@/lib/actions/rooms'
+import { useRealtimeEvents } from '@/hooks/useRealtimeEvents'
 
 interface Room {
     id: string
@@ -26,44 +27,26 @@ export default function RoomBrowser({ onOpenCreate }: { onOpenCreate: () => void
     const [joiningId, setJoiningId] = useState<string | null>(null)
     const [passwordInput, setPasswordInput] = useState<Record<string, string>>({})
 
-    const supabase = createClient()
     const router = useRouter()
 
-    useEffect(() => {
-        fetchRooms()
-
-        // Subscribe to changes
-        const channel = supabase
-            .channel('room-browser')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'rooms' }, () => {
-                fetchRooms()
-            })
-            .subscribe()
-
-        return () => {
-            supabase.removeChannel(channel)
-        }
-    }, [])
-
-    const fetchRooms = async () => {
+    const fetchRooms = useCallback(async () => {
         try {
-            // Cleanup stale rooms older than 10 minutes
-            try { await supabase.rpc('cleanup_stale_rooms') } catch (_) { /* ignore if function doesn't exist */ }
-
-            const { data, error } = await supabase
-                .from('rooms')
-                .select('*')
-                .eq('is_active', true)
-                .order('created_at', { ascending: false })
-
-            if (error) throw error
-            setRooms(data || [])
+            const data = await listActiveRoomsAction()
+            setRooms((data as Room[]) || [])
         } catch (err) {
             console.error('Error fetching rooms:', err)
         } finally {
             setLoading(false)
         }
-    }
+    }, [])
+
+    useEffect(() => {
+        void fetchRooms()
+    }, [fetchRooms])
+
+    useRealtimeEvents(['rooms', 'room_participants'], () => {
+        void fetchRooms()
+    })
 
     const joinRoom = async (room: Room) => {
         if (room.password && passwordInput[room.id] !== room.password) {
@@ -81,24 +64,14 @@ export default function RoomBrowser({ onOpenCreate }: { onOpenCreate: () => void
 
     const handleSearch = async () => {
         if (!searchCode.trim()) {
-            fetchRooms()
+            void fetchRooms()
             return
         }
 
         setLoading(true)
         try {
-            const { data, error } = await supabase
-                .from('rooms')
-                .select('*')
-                .eq('invite_code', searchCode.toUpperCase())
-                .eq('is_active', true)
-                .single()
-
-            if (data) {
-                setRooms([data])
-            } else {
-                setRooms([])
-            }
+            const data = await searchRoomByCodeAction(searchCode.toUpperCase())
+            setRooms((data as Room[]) || [])
         } catch (err) {
             console.error('Error searching room:', err)
             setRooms([])

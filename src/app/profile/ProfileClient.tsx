@@ -1,10 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { PageContainer } from "@/components/layout/PageContainer"
-import { User, Trophy, Coins, Lock, Mail, Edit2, TrendingUp, History, Copy, Check, Share2, DollarSign, Save, X, Loader2 } from "lucide-react"
+import { User, Trophy, Coins, Lock, Mail, Edit2, TrendingUp, History, Copy, Check, Share2, Save, X, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/Button"
+import { updateProfileAliasAction } from '@/lib/actions/social'
 
 interface Props {
     profile: any
@@ -16,7 +16,6 @@ export function ProfileClient({ profile: initialProfile }: Props) {
     const [isEditingAlias, setIsEditingAlias] = useState(false)
     const [newAlias, setNewAlias] = useState(profile?.alias || '')
     const [saving, setSaving] = useState(false)
-    const supabase = createClient()
 
     const stats = profile?.player_stats?.[0] || { games_played: 0, games_won: 0, games_lost: 0, win_rate: 0 }
     const referralLink = typeof window !== 'undefined' ? `${window.location.origin}/login?invite=${profile?.invite_code}` : ''
@@ -36,14 +35,7 @@ export function ProfileClient({ profile: initialProfile }: Props) {
 
         setSaving(true)
         try {
-            const { data, error } = await supabase
-                .from('profiles')
-                .update({ alias })
-                .eq('id', profile.id)
-                .select()
-                .single()
-
-            if (error) throw error
+            const data = await updateProfileAliasAction(alias)
             setProfile(data)
             setIsEditingAlias(false)
         } catch (err: any) {

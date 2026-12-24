@@ -1,141 +1,144 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { getCurrentProfile, getSession } from '@/lib/auth/server'
+import { withTransaction } from '@/lib/db'
 
 export async function getProfile() {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) return null
-
-    const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single()
-
-    if (error) throw error
-    return data
+  return getCurrentProfile()
 }
 
 export async function claimDailyBonus() {
-    const supabase = createClient()
-    const profile = await getProfile()
+  const session = await getSession()
+  if (!session) throw new Error('Usuario no logueado')
 
-    if (!profile) throw new Error('Usuario no logueado')
+  const bonusAmount = Number(process.env.BONUS_DAILY || 100)
+
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `SELECT id, credits, last_daily_bonus_at
+       FROM public.profiles
+       WHERE id = $1
+       FOR UPDATE`,
+      [session.userId]
+    )
+    const profile = res.rows[0]
+    if (!profile) throw new Error('Perfil no encontrado')
 
     const now = new Date()
     const lastBonus = profile.last_daily_bonus_at ? new Date(profile.last_daily_bonus_at) : null
 
-    // Check 24h cooldown
-    if (lastBonus && (now.getTime() - lastBonus.getTime()) < 24 * 60 * 60 * 1000) {
-        const nextAvailable = new Date(lastBonus.getTime() + 24 * 60 * 60 * 1000)
-        throw new Error(`Siguiente bonus disponible en ${nextAvailable.toLocaleString()}`)
+    if (lastBonus && now.getTime() - lastBonus.getTime() < 24 * 60 * 60 * 1000) {
+      const nextAvailable = new Date(lastBonus.getTime() + 24 * 60 * 60 * 1000)
+      throw new Error(`Siguiente bonus disponible en ${nextAvailable.toLocaleString()}`)
     }
 
-    const bonusAmount = 100
+    await client.query(
+      `UPDATE public.profiles
+       SET credits = COALESCE(credits, 0) + $1,
+           last_daily_bonus_at = $2
+       WHERE id = $3`,
+      [bonusAmount, now.toISOString(), profile.id]
+    )
 
-    // Atomic update in Supabase would be better with an RPC, 
-    // but for simplicity we'll do sequential updates or just use the ledger logic.
-    // Ideally: Start Transaction
-    const { data, error } = await supabase.from('profiles').update({
-        credits: (profile.credits || 0) + bonusAmount,
-        last_daily_bonus_at: now.toISOString()
-    }).eq('id', profile.id)
-
-    if (error) throw error
-
-    // Register transaction
-    await supabase.from('transactions').insert({
-        user_id: profile.id,
-        type: 'daily_bonus',
-        amount: bonusAmount,
-        meta: { date: now.toISOString() }
-    })
+    await client.query(
+      `INSERT INTO public.transactions (user_id, type, amount, currency, meta)
+       VALUES ($1, 'daily_bonus', $2, 'CREDITS', $3)`,
+      [profile.id, bonusAmount, JSON.stringify({ date: now.toISOString() })]
+    )
 
     return { success: true, amount: bonusAmount }
+  })
 }
 
 export async function claimAdReward() {
-    const supabase = createClient()
-    const profile = await getProfile()
+  const session = await getSession()
+  if (!session) throw new Error('Usuario no logueado')
 
-    if (!profile) throw new Error('Usuario no logueado')
+  const rewardAmount = Number(process.env.AD_REWARD || 50)
+  const dailyLimit = Number(process.env.AD_DAILY_LIMIT || 5)
 
-    // Removal of balance check as per user request
-    /*
-    if (profile.credits >= 20) {
-        throw new Error('Solo podés pedir rescate con publicidad si tenés menos de 20 fichas.')
-    }
-    */
+  return withTransaction(async (client) => {
+    const res = await client.query(
+      `SELECT id, credits, last_ad_reward_at, ad_reward_count_today, ad_reward_count_date::text AS ad_reward_count_date
+       FROM public.profiles
+       WHERE id = $1
+       FOR UPDATE`,
+      [session.userId]
+    )
+    const profile = res.rows[0]
+    if (!profile) throw new Error('Perfil no encontrado')
 
     const now = new Date()
     const today = now.toISOString().split('T')[0]
     const lastAd = profile.last_ad_reward_at ? new Date(profile.last_ad_reward_at) : null
 
-    // Check 30min cooldown (changed from 2h)
-    if (lastAd && (now.getTime() - lastAd.getTime()) < 30 * 60 * 1000) {
-        throw new Error('Debés esperar 30 minutos entre cada rescate.')
+    if (lastAd && now.getTime() - lastAd.getTime() < 30 * 60 * 1000) {
+      throw new Error('Debés esperar 30 minutos entre cada rescate.')
     }
 
-    // Check daily limit (5)
     const currentCount = profile.ad_reward_count_date === today ? profile.ad_reward_count_today : 0
-    if (currentCount >= 5) {
-        throw new Error('Límite diario de rescates alcanzado (5 por día).')
+    if (currentCount >= dailyLimit) {
+      throw new Error(`Límite diario de rescates alcanzado (${dailyLimit} por día).`)
     }
 
-    const rewardAmount = 50
+    await client.query(
+      `UPDATE public.profiles
+       SET credits = COALESCE(credits, 0) + $1,
+           last_ad_reward_at = $2,
+           ad_reward_count_today = $3,
+           ad_reward_count_date = $4
+       WHERE id = $5`,
+      [rewardAmount, now.toISOString(), currentCount + 1, today, profile.id]
+    )
 
-    const { error } = await supabase.from('profiles').update({
-        credits: (profile.credits || 0) + rewardAmount,
-        last_ad_reward_at: now.toISOString(),
-        ad_reward_count_today: currentCount + 1,
-        ad_reward_count_date: today
-    }).eq('id', profile.id)
-
-    if (error) throw error
-
-    await supabase.from('transactions').insert({
-        user_id: profile.id,
-        type: 'ad_reward',
-        amount: rewardAmount,
-        meta: { date: now.toISOString() }
-    })
+    await client.query(
+      `INSERT INTO public.transactions (user_id, type, amount, currency, meta)
+       VALUES ($1, 'ad_reward', $2, 'CREDITS', $3)`,
+      [profile.id, rewardAmount, JSON.stringify({ date: now.toISOString() })]
+    )
 
     return { success: true, amount: rewardAmount }
+  })
 }
 
 export async function enterRoom(roomId: string) {
-    const supabase = createClient()
-    const profile = await getProfile()
-    if (!profile) throw new Error('No logueado')
+  const session = await getSession()
+  if (!session) throw new Error('No logueado')
 
-    const { data: room, error: roomErr } = await supabase
-        .from('rooms')
-        .select('*')
-        .eq('id', roomId)
-        .single()
+  return withTransaction(async (client) => {
+    const profileRes = await client.query(
+      `SELECT id, credits FROM public.profiles WHERE id = $1 FOR UPDATE`,
+      [session.userId]
+    )
+    const profile = profileRes.rows[0]
+    if (!profile) throw new Error('Perfil no encontrado')
 
-    if (roomErr || !room) throw new Error('Sala no encontrada')
+    const roomRes = await client.query(
+      `SELECT id, name, entry_fee FROM public.rooms WHERE id = $1`,
+      [roomId]
+    )
+    const room = roomRes.rows[0]
+    if (!room) throw new Error('Sala no encontrada')
 
     if (profile.credits < room.entry_fee) {
-        throw new Error('Fichas insuficientes para entrar')
+      throw new Error('Fichas insuficientes para entrar')
     }
 
-    // Deduct credits
-    const { error: updateErr } = await supabase.from('profiles').update({
-        credits: profile.credits - room.entry_fee
-    }).eq('id', profile.id)
+    await client.query(
+      `UPDATE public.profiles SET credits = credits - $1 WHERE id = $2`,
+      [room.entry_fee, profile.id]
+    )
 
-    if (updateErr) throw updateErr
-
-    // Record entry
-    await supabase.from('transactions').insert({
-        user_id: profile.id,
-        type: 'game_entry',
-        amount: -room.entry_fee,
-        meta: { room_id: roomId, room_name: room.name }
-    })
+    await client.query(
+      `INSERT INTO public.transactions (user_id, type, amount, currency, meta)
+       VALUES ($1, 'game_entry', $2, 'CREDITS', $3)`,
+      [
+        profile.id,
+        -room.entry_fee,
+        JSON.stringify({ room_id: roomId, room_name: room.name }),
+      ]
+    )
 
     return { success: true }
+  })
 }

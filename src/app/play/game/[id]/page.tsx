@@ -2,12 +2,18 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { PageContainer } from '@/components/layout/PageContainer'
-import { Users, Loader2, ArrowLeft, Trophy, Shield, UserPlus, Play, Check } from 'lucide-react'
+import { Users, Loader2, ArrowLeft, Shield, UserPlus, Check } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { useSound } from '@/hooks/useSound'
+import { useRealtimeEvents } from '@/hooks/useRealtimeEvents'
+import {
+    getRoomLobbyDataAction,
+    joinRoomLobbyAction,
+    sendRoomInviteAction,
+    startRoomGameAction,
+} from '@/lib/actions/rooms'
 
 interface Participant {
     user_id: string
@@ -23,129 +29,77 @@ interface Participant {
 
 export default function GameRoomPage() {
     const { id } = useParams()
+    const roomId = String(id)
     const router = useRouter()
-    const supabase = createClient()
     const { playSound } = useSound()
 
     const [room, setRoom] = useState<any>(null)
     const [participants, setParticipants] = useState<Participant[]>([])
     const [currentUser, setCurrentUser] = useState<any>(null)
     const [loading, setLoading] = useState(true)
-    const [countdown, setCountdown] = useState<number | null>(null)
+    const [countdown] = useState<number | null>(null)
     const [gameStarted, setGameStarted] = useState(false)
     const [friends, setFriends] = useState<any[]>([])
 
     const fetchRoomData = useCallback(async () => {
-        const { data: roomData, error: roomError } = await supabase
-            .from('rooms')
-            .select('*')
-            .eq('id', id)
-            .single()
-
-        if (roomError) {
-            console.error('Room error:', roomError)
+        const data = await getRoomLobbyDataAction(roomId)
+        if (!data || !data.room) {
             router.push('/play/selection')
             return
         }
-        setRoom(roomData)
-
-        const { data: participantsData } = await supabase
-            .from('room_participants')
-            .select('*, profiles(*)')
-            .eq('room_id', id)
-
-        setParticipants(participantsData || [])
-    }, [id, supabase, router])
+        setRoom(data.room)
+        setParticipants(data.participants || [])
+        setCurrentUser(data.currentUser)
+        setFriends(data.friends || [])
+    }, [roomId, router])
 
     useEffect(() => {
         async function init() {
-            const { data: { user } } = await supabase.auth.getUser()
-            setCurrentUser(user)
-
-            if (user) {
-                // Auto-join room participant
-                await supabase.from('room_participants').upsert({
-                    room_id: id,
-                    user_id: user.id
-                })
-
-                // Get connected friends
-                const { data: friendships } = await supabase
-                    .from('friends')
-                    .select('*, requester:profiles!friends_requester_id_fkey(*), addressee:profiles!friends_addressee_id_fkey(*)')
-                    .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`)
-                    .eq('status', 'accepted')
-
-                const friendsList = friendships?.map(f => f.requester_id === user.id ? f.addressee : f.requester) || []
-                setFriends(friendsList)
+            const joined = await joinRoomLobbyAction(roomId)
+            if (joined?.room) {
+                setRoom(joined.room)
+                setParticipants(joined.participants || [])
+                setCurrentUser(joined.currentUser)
+                setFriends(joined.friends || [])
+            } else {
+                await fetchRoomData()
             }
-
-            await fetchRoomData()
             setLoading(false)
         }
-        init()
+        void init()
+    }, [roomId, fetchRoomData])
 
-        // Subscribe to participant changes
-        const participantChannel = supabase
-            .channel(`room-${id}`)
-            .on('postgres_changes', {
-                event: '*',
-                schema: 'public',
-                table: 'room_participants',
-                filter: `room_id=eq.${id}`
-            }, (payload) => {
-                console.log('Participant change detected:', payload)
-                fetchRoomData()
-            })
-            .on('postgres_changes', {
-                event: 'UPDATE',
-                schema: 'public',
-                table: 'rooms',
-                filter: `id=eq.${id}`
-            }, (payload) => {
-                setRoom(payload.new)
-            })
-            .subscribe((status) => {
-                console.log('Subscription status:', status)
-            })
-
-        return () => {
-            supabase.removeChannel(participantChannel)
+    useRealtimeEvents(['rooms', 'room_participants'], (payload) => {
+        if (payload.table === 'room_participants' && payload.record?.room_id === roomId) {
+            void fetchRoomData()
+        } else if (payload.table === 'rooms' && payload.record?.id === roomId) {
+            setRoom(payload.record)
         }
-    }, [id, supabase, fetchRoomData])
+    })
 
-    // Auto-start game logic when room is full (replaces countdown)
+    // Auto-start game logic when room is full
     useEffect(() => {
         if (room && participants.length === room.max_players && !gameStarted) {
-            handleStartGame()
+            void handleStartGame()
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [participants.length, room, gameStarted])
 
     const handleStartGame = async () => {
         setGameStarted(true)
-        playSound('win') // Celebration of game starting
+        playSound('win')
 
-        // Host updates room to active game
         if (participants[0]?.user_id === currentUser?.id) {
-            await supabase.from('rooms').update({
-                is_active: false // We use is_active=false to mean "in progress/taken" if needed, 
-                // or we could add a 'status' field. Let's assume the game view handles it.
-            }).eq('id', id)
+            try {
+                await startRoomGameAction(roomId)
+            } catch {
+                // ignore
+            }
         }
-
-        // Redirect to actual game view (passing room context)
-        // For now, let's show a big STARTING screen
     }
 
     const sendInvite = async (friendId: string) => {
-        await supabase.from('notifications').insert({
-            receiver_id: friendId,
-            sender_id: currentUser.id,
-            type: 'room_invite',
-            title: 'Invitación a partida',
-            message: `${currentUser.email} te invita a jugar Generala.`,
-            payload: { room_id: id, password: room.password }
-        })
+        await sendRoomInviteAction(roomId, friendId, room?.password)
         alert('Invitación enviada!')
     }
 
@@ -154,6 +108,8 @@ export default function GameRoomPage() {
             <Loader2 className="h-12 w-12 animate-spin text-amber-500" />
         </PageContainer>
     )
+
+    if (!room) return null
 
     if (gameStarted) {
         return (
@@ -184,7 +140,6 @@ export default function GameRoomPage() {
 
     return (
         <PageContainer className="py-12 relative overflow-hidden">
-            {/* Animated Background elements for the lobby */}
             <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 -z-10 pointer-events-none opacity-20">
                 <div className="h-[800px] w-[800px] bg-amber-500/10 blur-[150px] rounded-full" />
             </div>
@@ -253,7 +208,7 @@ export default function GameRoomPage() {
                             ))}
 
                             {/* Empty slots */}
-                            {Array.from({ length: room.max_players - participants.length }).map((_, i) => (
+                            {Array.from({ length: Math.max(0, room.max_players - participants.length) }).map((_, i) => (
                                 <div key={i} className="flex items-center gap-4 p-5 rounded-[2rem] border border-dashed border-white/5 bg-white/[0.02] opacity-50">
                                     <div className="h-14 w-14 rounded-full border-2 border-white/5 border-dashed flex items-center justify-center text-white/10">
                                         <UserPlus className="h-6 w-6" />
@@ -278,7 +233,7 @@ export default function GameRoomPage() {
                                         <div key={friend.id} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-all group">
                                             <div className="flex items-center gap-3">
                                                 <div className="h-8 w-8 rounded-full bg-zinc-800 border border-white/10 overflow-hidden">
-                                                    {friend.image && <img src={friend.image} className="h-full w-full object-cover" />}
+                                                    {friend.image && <img src={friend.image} alt="" className="h-full w-full object-cover" />}
                                                 </div>
                                                 <p className="text-[10px] font-black text-white uppercase italic truncate w-24">
                                                     {friend.name || friend.alias}

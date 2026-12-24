@@ -1,24 +1,17 @@
-import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
 import Link from "next/link"
 import { LayoutDashboard, Users, Coins, DoorOpen, Trophy, MessageSquare, Settings, LogOut, ChevronRight } from "lucide-react"
+import { getCurrentProfile, getSession } from "@/lib/auth/server"
 
 export default async function AdminLayout({
     children,
 }: {
     children: React.ReactNode
 }) {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const session = await getSession()
+    if (!session) redirect("/login")
 
-    if (!user) redirect("/login")
-
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single()
-
+    const profile = await getCurrentProfile()
     if (profile?.role !== 'admin') {
         redirect("/dashboard")
     }

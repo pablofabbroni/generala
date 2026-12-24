@@ -9,7 +9,7 @@ import { useGameStore } from "@/store/gameStore"
 import { DailyBonusCard } from "./DailyBonusCard"
 import { AdRewardCard } from "./AdRewardCard"
 import { motion } from 'framer-motion'
-import { createClient } from '@/lib/supabase/client'
+import { submitFeedbackAction } from '@/lib/actions/social'
 
 interface Props {
     profile: any
@@ -22,7 +22,6 @@ export default function DashboardView({ profile }: Props) {
     const [submittingFeedback, setSubmittingFeedback] = useState(false)
     const [selectedCategory, setSelectedCategory] = useState<'bug' | 'idea' | 'ux'>('idea')
     const [message, setMessage] = useState('')
-    const supabase = createClient()
 
     const handleModeSelect = (mode: "digital" | "analog", path: string) => {
         setGameMode(mode)
@@ -34,17 +33,7 @@ export default function DashboardView({ profile }: Props) {
         setSubmittingFeedback(true)
 
         try {
-            const { error } = await supabase
-                .from('feedback')
-                .insert({
-                    user_id: profile?.id,
-                    category: selectedCategory,
-                    message: message,
-                    page: 'dashboard',
-                    status: 'new'
-                })
-
-            if (error) throw error
+            await submitFeedbackAction(selectedCategory, message, 'dashboard')
             setFeedbackSent(true)
             setMessage('')
         } catch (err) {

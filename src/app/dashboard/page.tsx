@@ -1,20 +1,17 @@
-import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { getCurrentProfile, getSession } from "@/lib/auth/server";
 import DashboardView from "@/components/dashboard/DashboardView";
 
 export default async function DashboardPage() {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
+    const session = await getSession();
+    if (!session) {
         redirect("/login");
     }
 
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single();
+    const profile = await getCurrentProfile();
+    if (!profile) {
+        redirect("/login");
+    }
 
     return <DashboardView profile={profile} />;
 }

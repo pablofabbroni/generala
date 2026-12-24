@@ -1,11 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { PageContainer } from "@/components/layout/PageContainer"
 import { User, Trophy, TrendingUp, History, UserPlus, Loader2, Check, ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { motion } from 'framer-motion'
+import { sendFriendRequestAction } from '@/lib/actions/social'
 
 interface Props {
     profile: any
@@ -15,21 +15,12 @@ interface Props {
 export function PublicProfileClient({ profile, currentUserId }: Props) {
     const [sending, setSending] = useState(false)
     const [sent, setSent] = useState(false)
-    const supabase = createClient()
     const stats = profile?.player_stats?.[0] || { games_played: 0, games_won: 0, games_lost: 0, win_rate: 0 }
 
     const handleAddFriend = async () => {
         setSending(true)
         try {
-            const { error } = await supabase
-                .from('friends')
-                .insert({
-                    requester_id: currentUserId,
-                    addressee_id: profile.id,
-                    status: 'pending'
-                })
-
-            if (error) throw error
+            await sendFriendRequestAction(profile.id)
             setSent(true)
         } catch (err: any) {
             console.error('Error adding friend:', err)

@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { useGameStore } from "@/store/gameStore";
 import { useState, useEffect } from "react";
-import { createClient } from "@/lib/supabase/client";
 import PrivateRoomModal from "@/components/game/PrivateRoomModal";
 import { ensureInviteCode } from "@/lib/actions/auth";
 import RoomBrowser from "@/components/game/RoomBrowser";
@@ -19,29 +18,26 @@ export default function PlaySelectionPage() {
     const [profile, setProfile] = useState<any>(null);
     const [isPrivateModalOpen, setIsPrivateModalOpen] = useState(false);
     const [view, setView] = useState<'modes' | 'browser'>('modes');
-    const supabase = createClient();
 
     useEffect(() => {
-        async function getProfile() {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                const { data } = await supabase
-                    .from('profiles')
-                    .select('*')
-                    .eq('id', user.id)
-                    .single();
-
+        async function loadProfile() {
+            try {
+                const res = await fetch('/api/auth/me', { cache: 'no-store' });
+                if (!res.ok) return;
+                const { profile: data } = await res.json();
                 if (data) {
                     if (!data.invite_code) {
-                        const newCode = await ensureInviteCode(user.id);
+                        const newCode = await ensureInviteCode(data.id);
                         setProfile({ ...data, invite_code: newCode });
                     } else {
                         setProfile(data);
                     }
                 }
+            } catch {
+                // ignore
             }
         }
-        getProfile();
+        void loadProfile();
     }, []);
 
     const handleSolitario = () => {

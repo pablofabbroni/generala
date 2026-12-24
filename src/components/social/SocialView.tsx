@@ -1,11 +1,14 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { useState } from 'react'
 import { usePresence } from '@/hooks/usePresence'
 import { UserPlus, Search, User, Check, X, Loader2, Clock, Users, Plus } from 'lucide-react'
-import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
+import {
+    respondToFriendRequestAction,
+    searchPlayersAction,
+    sendFriendRequestAction,
+} from '@/lib/actions/social'
 
 interface Player {
     id: string
@@ -31,7 +34,6 @@ export default function SocialView({ initialFriends, initialPending, currentUser
     const [pending, setPending] = useState<any[]>(initialPending || [])
     const [processingId, setProcessingId] = useState<string | null>(null)
 
-    const supabase = createClient()
     const { onlineUsers } = usePresence(currentUserId)
 
     const isUserOnline = (userId: string) => {
@@ -44,15 +46,8 @@ export default function SocialView({ initialFriends, initialPending, currentUser
 
         setSearching(true)
         try {
-            const { data, error } = await supabase
-                .from('profiles')
-                .select('*')
-                .or(`name.ilike.%${query}%,invite_code.ilike.%${query}%,email.ilike.%${query}%`)
-                .neq('id', currentUserId)
-                .limit(10)
-
-            if (error) throw error
-            setSearchResults(data || [])
+            const data = await searchPlayersAction(query)
+            setSearchResults((data as Player[]) || [])
         } catch (err: any) {
             console.error('Error searching players:', err)
             alert('Error al buscar jugadores: ' + (err.message || 'Error desconocido'))
@@ -64,18 +59,7 @@ export default function SocialView({ initialFriends, initialPending, currentUser
     const sendFriendRequest = async (targetUserId: string) => {
         setProcessingId(targetUserId)
         try {
-            const { error } = await supabase
-                .from('friends')
-                .insert({
-                    requester_id: currentUserId,
-                    addressee_id: targetUserId,
-                    status: 'pending'
-                })
-
-            if (error) throw error
-
-            // Re-fetch search to update button status if needed, 
-            // or just show a success message
+            await sendFriendRequestAction(targetUserId)
             setSearchResults(prev => prev.filter(p => p.id !== targetUserId))
         } catch (err) {
             console.error('Error sending friend request:', err)
@@ -87,15 +71,9 @@ export default function SocialView({ initialFriends, initialPending, currentUser
     const respondToRequest = async (requestId: string, status: 'accepted' | 'rejected') => {
         setProcessingId(requestId)
         try {
-            const { error } = await supabase
-                .from('friends')
-                .update({ status })
-                .eq('id', requestId)
-
-            if (error) throw error
+            await respondToFriendRequestAction(requestId, status)
 
             if (status === 'accepted') {
-                // Add to friends list and remove from pending
                 const acceptedReq = pending.find(p => p.friendship_id === requestId)
                 if (acceptedReq) {
                     setFriends(prev => [...prev, acceptedReq])

@@ -1,18 +1,18 @@
-import { createClient } from "@/lib/supabase/server"
 import { redirect } from "next/navigation"
+import { getCurrentProfile, getSession } from "@/lib/auth/server"
+import { isDatabaseConfigured, query } from "@/lib/db"
 import { ProfileClient } from "./ProfileClient"
 
 export default async function ProfilePage() {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const session = await getSession()
+    if (!session) redirect("/login")
 
-    if (!user) redirect("/login")
+    const profile = await getCurrentProfile()
+    if (!profile) redirect("/login")
 
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('*, player_stats(*)')
-        .eq('id', user.id)
-        .single()
+    const stats = isDatabaseConfigured()
+        ? (await query(`SELECT * FROM public.player_stats WHERE user_id = $1`, [session.userId])).rows
+        : []
 
-    return <ProfileClient profile={profile} />
+    return <ProfileClient profile={{ ...profile, player_stats: stats }} />
 }

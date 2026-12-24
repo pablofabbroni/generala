@@ -1,10 +1,9 @@
 'use client'
 
-import { createClient } from '@/lib/supabase/client'
 import { useState, useEffect } from 'react'
 import { login, signup, loginWithProvider } from './actions'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Mail, Lock, User, Chrome, ArrowRight, Loader2, AlertCircle, Calculator, Users, Trophy, Calendar } from 'lucide-react'
+import { Mail, Lock, User, Chrome, ArrowRight, Loader2, AlertCircle, CheckCircle2, Calculator, Users, Trophy, Calendar } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { ModeCard } from '@/components/dashboard/ModeCard'
@@ -20,6 +19,7 @@ export function LoginPageContent() {
     const searchParams = useSearchParams()
     const router = useRouter()
     const error = searchParams.get('error')
+    const message = searchParams.get('message')
     const setGameMode = useGameStore((s) => s.setGameMode)
     const [rankingIndex, setRankingIndex] = useState(0)
 
@@ -38,17 +38,20 @@ export function LoginPageContent() {
         return () => clearInterval(interval)
     }, [topPlayers.length])
 
-    // Example logic to check if user is logged in
-    // This will be replaced by actual supabase session check
     const [isUserLoggedIn, setIsUserLoggedIn] = useState(false)
 
     useEffect(() => {
         const checkSession = async () => {
-            const supabase = createClient()
-            const { data: { session } } = await supabase.auth.getSession()
-            setIsUserLoggedIn(!!session)
+            try {
+                const res = await fetch('/api/auth/me', { cache: 'no-store' })
+                if (!res.ok) return
+                const data = await res.json()
+                setIsUserLoggedIn(Boolean(data?.user))
+            } catch {
+                setIsUserLoggedIn(false)
+            }
         }
-        checkSession()
+        void checkSession()
     }, [])
 
     useEffect(() => {
@@ -66,7 +69,7 @@ export function LoginPageContent() {
         if (!isUserLoggedIn) {
             setShowLoginModal(true)
         } else {
-            router.push('/tournaments/lobby')
+            router.push('/tournaments')
         }
     }
 
@@ -267,6 +270,20 @@ export function LoginPageContent() {
                                     Registro
                                 </button>
                             </div>
+
+                            {error && (
+                                <div className="mb-6 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-xs font-medium text-red-400">
+                                    <AlertCircle className="h-4 w-4 shrink-0" />
+                                    <span>{error}</span>
+                                </div>
+                            )}
+
+                            {message && (
+                                <div className="mb-6 flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs font-medium text-emerald-400">
+                                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                                    <span>{message}</span>
+                                </div>
+                            )}
 
                             <form action={isLogin ? login : signup} onSubmit={handleSubmit} className="space-y-5">
                                 <AnimatePresence mode='wait'>

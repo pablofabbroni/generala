@@ -1,47 +1,53 @@
-import { createClient } from "@/lib/supabase/server"
-import { DoorOpen, Plus, Calendar, Users, Coins, Trophy, Trash2, Edit2, Play, CheckCircle2, XCircle } from "lucide-react"
+import { DoorOpen, Plus, Calendar, Users, Coins, Trophy, Trash2, Edit2, CheckCircle2, XCircle } from "lucide-react"
 import { revalidatePath } from "next/cache"
+import { isDatabaseConfigured, query } from "@/lib/db"
 
 export default async function AdminRoomsPage() {
-    const supabase = createClient()
-    const { data: rooms } = await supabase
-        .from('rooms')
-        .select('*')
-        .order('created_at', { ascending: false })
+    const rooms = isDatabaseConfigured()
+        ? (await query(`SELECT * FROM public.rooms ORDER BY created_at DESC`)).rows
+        : []
 
     async function createRoom(formData: FormData) {
         'use server'
-        const supabase = createClient()
+        const name = formData.get('name') as string
+        const level = formData.get('level') as string
+        const variant = formData.get('variant') as string
+        const maxPlayers = parseInt(formData.get('max_players') as string, 10)
+        const tableSize = parseInt(formData.get('table_size') as string, 10)
+        const minParticipants = parseInt(formData.get('min_participants') as string, 10)
+        const entryFee = parseInt(formData.get('entry_fee') as string, 10)
+        const startAt = formData.get('start_at')
+            ? new Date(formData.get('start_at') as string).toISOString()
+            : null
+        const inviteCode = Math.random().toString(36).substring(2, 8).toUpperCase()
 
-        const data = {
-            name: formData.get('name') as string,
-            level: formData.get('level') as string,
-            variant: formData.get('variant') as string,
-            max_players: parseInt(formData.get('max_players') as string),
-            table_size: parseInt(formData.get('table_size') as string),
-            min_participants: parseInt(formData.get('min_participants') as string),
-            entry_fee: parseInt(formData.get('entry_fee') as string),
-            start_at: formData.get('start_at') ? new Date(formData.get('start_at') as string).toISOString() : null,
-            status: 'waiting',
-            is_active: true
-        }
-
-        const { error } = await supabase.from('rooms').insert(data)
-        if (error) console.error(error)
+        await query(
+            `INSERT INTO public.rooms (
+               name, level, variant, max_players, players_allowed,
+               table_size, min_participants, entry_fee, start_at,
+               invite_code, status, is_active
+             )
+             VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, 'waiting', true)`,
+            [name, level, variant, maxPlayers, tableSize, minParticipants, entryFee, startAt, inviteCode]
+        )
         revalidatePath('/admin/rooms')
     }
 
     async function cleanupRooms() {
         'use server'
-        const supabase = createClient()
-        await supabase.rpc('cleanup_inactive_rooms')
+        await query(`SELECT public.cleanup_inactive_rooms()`)
         revalidatePath('/admin/rooms')
     }
 
     async function toggleRoomStatus(id: string, currentStatus: boolean) {
         'use server'
-        const supabase = createClient()
-        await supabase.from('profiles').update({ is_active: !currentStatus }).eq('id', id)
+        await query(`UPDATE public.rooms SET is_active = $1 WHERE id = $2`, [!currentStatus, id])
+        revalidatePath('/admin/rooms')
+    }
+
+    async function deleteRoom(id: string) {
+        'use server'
+        await query(`DELETE FROM public.rooms WHERE id = $1`, [id])
         revalidatePath('/admin/rooms')
     }
 
@@ -136,7 +142,7 @@ export default async function AdminRoomsPage() {
 
                 {/* Listado de Salas */}
                 <div className="lg:col-span-2 space-y-4">
-                    {rooms?.map((room) => (
+                    {rooms.map((room) => (
                         <div key={room.id} className="rounded-3xl border border-white/5 bg-zinc-900/50 p-6 backdrop-blur-xl flex items-center justify-between group">
                             <div className="flex items-center gap-6">
                                 <div className={`p-4 rounded-2xl ${room.is_active ? 'bg-amber-500/10 text-amber-500' : 'bg-red-500/10 text-red-500'}`}>
@@ -184,14 +190,19 @@ export default async function AdminRoomsPage() {
                                 <button className="p-3 rounded-xl bg-white/5 text-white/20 hover:text-white transition-all">
                                     <Edit2 className="h-4 w-4" />
                                 </button>
-                                <button className="p-3 rounded-xl bg-white/5 text-white/20 hover:text-red-500 transition-all">
-                                    <Trash2 className="h-4 w-4" />
-                                </button>
+                                <form action={async () => {
+                                    'use server'
+                                    await deleteRoom(room.id)
+                                }}>
+                                    <button className="p-3 rounded-xl bg-white/5 text-white/20 hover:text-red-500 transition-all">
+                                        <Trash2 className="h-4 w-4" />
+                                    </button>
+                                </form>
                             </div>
                         </div>
                     ))}
 
-                    {rooms?.length === 0 && (
+                    {rooms.length === 0 && (
                         <div className="flex flex-col items-center justify-center py-20 rounded-3xl border border-dashed border-white/10 text-white/10">
                             <DoorOpen className="h-12 w-12 mb-4" />
                             <p className="text-sm font-bold uppercase tracking-widest">No hay salas creadas</p>

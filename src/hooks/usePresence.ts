@@ -1,46 +1,46 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 
-export function usePresence(userId: string | undefined) {
-    const [onlineUsers, setOnlineUsers] = useState<Record<string, any>>({})
-    const supabase = createClient()
+export function usePresence(userId?: string) {
+  const [onlinePlayers, setOnlinePlayers] = useState<any[]>([])
 
-    useEffect(() => {
-        if (!userId) return
+  useEffect(() => {
+    let active = true
 
-        const channel = supabase.channel('online-users', {
-            config: {
-                presence: {
-                    key: userId,
-                },
-            },
+    const syncPresence = async () => {
+      try {
+        const res = await fetch('/api/presence', {
+          method: userId ? 'POST' : 'GET',
+          cache: 'no-store',
         })
-
-        channel
-            .on('presence', { event: 'sync' }, () => {
-                const state = channel.presenceState()
-                setOnlineUsers(state)
-            })
-            .on('presence', { event: 'join' }, ({ newPresences }) => {
-                console.log('Joined:', newPresences)
-            })
-            .on('presence', { event: 'leave' }, ({ leftPresences }) => {
-                console.log('Left:', leftPresences)
-            })
-            .subscribe(async (status) => {
-                if (status === 'SUBSCRIBED') {
-                    await channel.track({
-                        online_at: new Date().toISOString(),
-                    })
-                }
-            })
-
-        return () => {
-            channel.unsubscribe()
+        if (!res.ok) return
+        const data = await res.json()
+        if (active && Array.isArray(data.players)) {
+          setOnlinePlayers(data.players)
         }
-    }, [userId, supabase])
+      } catch {
+        // ignore network errors
+      }
+    }
 
-    return { onlineUsers, onlineCount: Object.keys(onlineUsers).length }
+    void syncPresence()
+    const timer = setInterval(syncPresence, 20000)
+
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [userId])
+
+  const onlineUsers: Record<string, any> = {}
+  for (const p of onlinePlayers) {
+    onlineUsers[p.id] = p
+  }
+
+  return {
+    onlineUsers,
+    onlinePlayers,
+    onlineCount: onlinePlayers.length,
+  }
 }

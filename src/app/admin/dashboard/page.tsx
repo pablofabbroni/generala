@@ -1,19 +1,38 @@
-import { createClient } from "@/lib/supabase/server"
-import { Coins, Users, Gamepad2, TrendingUp, ArrowUpRight, ArrowDownRight } from "lucide-react"
+import { Users, TrendingUp, ArrowUpRight, ArrowDownRight } from "lucide-react"
+import { isDatabaseConfigured, query, queryOne } from "@/lib/db"
 
 export default async function AdminDashboardPage() {
-    const supabase = createClient()
+    let totalUsers = 0
+    let transactions: { type: string; amount: number }[] = []
 
-    // KPIs fetching
-    const { count: totalUsers } = await supabase.from('profiles').select('*', { count: 'exact', head: true })
+    if (isDatabaseConfigured()) {
+        const countRow = await queryOne<{ count: string }>(
+            `SELECT COUNT(*)::text AS count FROM public.profiles`
+        )
+        totalUsers = Number(countRow?.count || 0)
 
-    const { data: transactions } = await supabase.from('transactions').select('type, amount')
+        const txRes = await query<{ type: string; amount: string | number }>(
+            `SELECT type, amount FROM public.transactions WHERE currency = 'CREDITS' OR currency IS NULL`
+        )
+        transactions = txRes.rows.map((t) => ({
+            type: t.type,
+            amount: Number(t.amount),
+        }))
+    }
 
     const stats = {
-        totalUsers: totalUsers || 0,
-        chipsIssued: transactions?.filter(t => t.amount > 0).reduce((acc, t) => acc + t.amount, 0) || 0,
-        chipsConsumed: Math.abs(transactions?.filter(t => t.amount < 0 && t.type === 'game_entry').reduce((acc, t) => acc + t.amount, 0) || 0),
-        rakeAccumulated: Math.abs(transactions?.filter(t => t.type === 'rake').reduce((acc, t) => acc + t.amount, 0) || 0),
+        totalUsers,
+        chipsIssued: transactions.filter((t) => t.amount > 0).reduce((acc, t) => acc + t.amount, 0),
+        chipsConsumed: Math.abs(
+            transactions
+                .filter((t) => t.amount < 0 && t.type === 'game_entry')
+                .reduce((acc, t) => acc + t.amount, 0)
+        ),
+        rakeAccumulated: Math.abs(
+            transactions
+                .filter((t) => t.type === 'rake')
+                .reduce((acc, t) => acc + t.amount, 0)
+        ),
     }
 
     const kpiCards = [

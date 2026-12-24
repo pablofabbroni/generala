@@ -1,20 +1,26 @@
-import { createClient } from "@/lib/supabase/server"
-import { Search, MoreVertical, Shield, Ban, CheckCircle2, History, Coins, Trash2 } from "lucide-react"
+import { Search, Shield, Ban, CheckCircle2, History, Coins, Trash2 } from "lucide-react"
 import { revalidatePath } from "next/cache"
 import Link from "next/link"
+import { isDatabaseConfigured, query } from "@/lib/db"
 
 export default async function AdminUsersPage() {
-    const supabase = createClient()
-    const { data: users } = await supabase
-        .from('profiles')
-        .select('*, player_stats(*)')
-        .order('created_at', { ascending: false })
+    const users = isDatabaseConfigured()
+        ? (
+              await query(
+                  `SELECT p.id, p.email, p.name, p.image, p.role, p.credits, p.status, p.created_at,
+                          COALESCE(
+                            (SELECT json_agg(ps.*) FROM public.player_stats ps WHERE ps.user_id = p.id),
+                            '[]'::json
+                          ) AS player_stats
+                   FROM public.profiles p
+                   ORDER BY p.created_at DESC`
+              )
+          ).rows
+        : []
 
     async function deleteUser(id: string) {
         'use server'
-        const supabase = createClient()
-        const { error } = await supabase.from('profiles').delete().eq('id', id)
-        if (error) console.error(error)
+        await query(`DELETE FROM public.profiles WHERE id = $1`, [id])
         revalidatePath('/admin/users')
     }
 
@@ -49,7 +55,7 @@ export default async function AdminUsersPage() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
-                        {users?.map((user) => (
+                        {users.map((user) => (
                             <tr key={user.id} className="group hover:bg-white/[0.02] transition-colors">
                                 <td className="px-6 py-4">
                                     <div className="flex items-center gap-3">
@@ -103,9 +109,7 @@ export default async function AdminUsersPage() {
                                         </Link>
                                         <form action={async () => {
                                             'use server'
-                                            if (confirm('¿Estás seguro de eliminar este usuario?')) {
-                                                await deleteUser(user.id)
-                                            }
+                                            await deleteUser(user.id)
                                         }}>
                                             <button className="p-2 rounded-lg bg-red-500/10 text-red-500/40 hover:bg-red-500 hover:text-white transition-all">
                                                 <Trash2 className="h-4 w-4" />

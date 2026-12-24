@@ -2,9 +2,8 @@
 
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Users, Search, Copy, Check, Send, Loader2, Shield, Settings2 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-import { Button } from '@/components/ui/Button'
+import { X, Copy, Check, Loader2, Shield, Settings2 } from 'lucide-react'
+import { createPrivateRoomAction } from '@/lib/actions/rooms'
 import { useRouter } from 'next/navigation'
 
 interface Props {
@@ -29,7 +28,6 @@ export default function PrivateRoomModal({ isOpen, onClose, userProfile }: Props
     const [creating, setCreating] = useState(false)
 
     const router = useRouter()
-    const supabase = createClient()
 
     const handleCopyCode = () => {
         navigator.clipboard.writeText(userProfile?.invite_code || '')
@@ -40,25 +38,15 @@ export default function PrivateRoomModal({ isOpen, onClose, userProfile }: Props
     const createPrivateRoom = async () => {
         setCreating(true)
         try {
-            const { data, error } = await supabase
-                .from('rooms')
-                .insert({
-                    name: roomName.trim() || `Sala de ${userProfile?.name}`,
-                    level: 'casual',
-                    variant: 'standard',
-                    rules: gameVariants,
-                    max_players: maxPlayers,
-                    players_allowed: maxPlayers,
-                    entry_fee: 0,
-                    is_private: !!password, // Private if password is set
-                    invite_code: userProfile?.invite_code,
-                    password: password || null,
-                    is_active: true
-                })
-                .select()
-                .single()
+            const data = await createPrivateRoomAction({
+                name: roomName.trim() || `Sala de ${userProfile?.name || 'Jugador'}`,
+                rules: gameVariants,
+                max_players: maxPlayers,
+                invite_code: userProfile?.invite_code,
+                password: password || null,
+            })
 
-            if (error) throw error
+            if (!data?.id) throw new Error('No se pudo crear la sala')
 
             // Redirect to game with the new room ID
             router.push(`/play/game/${data.id}`)

@@ -1,19 +1,13 @@
 import Link from 'next/link'
 import { Trophy, User, LogOut, Coins, MessageSquare } from 'lucide-react'
-import { createClient } from '@/lib/supabase/server'
+import { getCurrentProfile, getSession } from '@/lib/auth/server'
 import { signOut } from '@/lib/actions/auth'
 
 export async function Navbar() {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const session = await getSession()
+    if (!session) return null
 
-    if (!user) return null
-
-    const { data: profile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', user.id)
-        .single()
+    const profile = await getCurrentProfile()
 
     return (
         <nav className="fixed top-0 left-0 right-0 z-50 border-b border-white/5 bg-zinc-950/50 backdrop-blur-xl">

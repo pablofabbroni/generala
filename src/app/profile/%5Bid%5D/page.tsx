@@ -1,25 +1,24 @@
-import { createClient } from "@/lib/supabase/server"
 import { notFound, redirect } from "next/navigation"
+import { getSession } from "@/lib/auth/server"
+import { isDatabaseConfigured, query, queryOne } from "@/lib/db"
 import { PublicProfileClient } from "./PublicProfileClient"
 
 export default async function PublicProfilePage({ params }: { params: { id: string } }) {
-    const supabase = createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const session = await getSession()
+    if (!session) redirect("/login")
+    if (session.userId === params.id) redirect("/profile")
+    if (!isDatabaseConfigured()) notFound()
 
-    if (!user) redirect("/login")
-    if (user.id === params.id) redirect("/profile")
-
-    const { data: targetProfile } = await supabase
-        .from('profiles')
-        .select('*, player_stats(*)')
-        .eq('id', params.id)
-        .single()
+    const targetProfile = await queryOne<any>(
+        `SELECT id, email, name, image, alias, invite_code, is_public
+         FROM public.profiles
+         WHERE id = $1`,
+        [params.id]
+    )
 
     if (!targetProfile) notFound()
 
-    // Check if profile is public (we added is_public in migration)
     if (targetProfile.is_public === false) {
-        // Return a "Private Profile" view or notFound
         return (
             <div className="py-20 text-center">
                 <h1 className="text-2xl font-black text-white uppercase italic">Perfil Privado</h1>
@@ -28,5 +27,15 @@ export default async function PublicProfilePage({ params }: { params: { id: stri
         )
     }
 
-    return <PublicProfileClient profile={targetProfile} currentUserId={user.id} />
+    const statsRes = await query(
+        `SELECT * FROM public.player_stats WHERE user_id = $1`,
+        [params.id]
+    )
+
+    return (
+        <PublicProfileClient
+            profile={{ ...targetProfile, player_stats: statsRes.rows }}
+            currentUserId={session.userId}
+        />
+    )
 }
