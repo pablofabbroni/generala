@@ -5,7 +5,7 @@ import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Dice6, Lock, Sparkles, Timer, TimerOff } from "lucide-react";
 import { Dice } from "./Dice";
 import { Button } from "@/components/ui/Button";
-import { Category, DiceState } from "@/types/game";
+import { Category, DiceState, Variants } from "@/types/game";
 import { cn } from "@/lib/utils";
 import { useSound } from "@/hooks/useSound";
 import { detectBestHand } from "@/lib/game/scoreCalculator";
@@ -13,6 +13,7 @@ import { detectBestHand } from "@/lib/game/scoreCalculator";
 interface DiceTrayProps {
     dice: DiceState[];
     rollsLeft: number;
+    variants: Variants;
     scorecard?: Partial<Record<Category, number>>;
     onRoll: () => void;
     onToggleLock: (index: number) => void;
@@ -37,6 +38,7 @@ function getVerticalOffset(index: number, rollKey: number): number {
 export function DiceTray({
     dice,
     rollsLeft,
+    variants,
     scorecard,
     onRoll,
     onToggleLock,
@@ -87,8 +89,8 @@ export function DiceTray({
         .filter(({ die }) => !die.locked);
 
     const detectedHand = React.useMemo(
-        () => (isAnimating ? null : detectBestHand(dice, rollsLeft, scorecard)),
-        [dice, rollsLeft, scorecard, isAnimating]
+        () => (isAnimating ? null : detectBestHand(dice, rollsLeft, variants, scorecard)),
+        [dice, rollsLeft, variants, scorecard, isAnimating]
     );
 
     const canRollNow = !disabled && rollsLeft > 0 && !isCPU && !isAnimating;

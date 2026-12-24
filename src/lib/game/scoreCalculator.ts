@@ -105,28 +105,31 @@ export interface DetectedHand {
 export function detectBestHand(
     dice: DiceState[],
     rollsLeft: number,
+    variants: { minorStraight?: boolean; doubleGenerala?: boolean },
     scorecard?: Partial<Record<Category, number>>
 ): DetectedHand | null {
     if (rollsLeft === 3) return null;
     const pot = calculatePotentialScores(dice, scorecard, rollsLeft);
     const served = isServido(rollsLeft);
 
-    if ((pot.doubleGenerala ?? 0) > 0) {
+    const isOpen = (cat: Category) => scorecard?.[cat] === undefined;
+
+    if (variants.doubleGenerala && isOpen("doubleGenerala") && (pot.doubleGenerala ?? 0) > 0) {
         return { category: "doubleGenerala", label: "¡DOBLE GENERALA!", score: 100, isServed: false, tier: "epic" };
     }
-    if ((pot.generala ?? 0) > 0) {
+    if (isOpen("generala") && (pot.generala ?? 0) > 0) {
         return { category: "generala", label: "¡GENERALA!", score: 50, isServed: served, tier: "epic" };
     }
-    if ((pot.poker ?? 0) > 0) {
+    if (isOpen("poker") && (pot.poker ?? 0) > 0) {
         return { category: "poker", label: served ? "¡PÓKER SERVIDO!" : "¡Póker!", score: pot.poker!, isServed: served, tier: "great" };
     }
-    if ((pot.full ?? 0) > 0) {
+    if (isOpen("full") && (pot.full ?? 0) > 0) {
         return { category: "full", label: served ? "¡FULL SERVIDO!" : "¡Full House!", score: pot.full!, isServed: served, tier: "great" };
     }
-    if ((pot.majorStraight ?? 0) > 0) {
+    if (isOpen("majorStraight") && (pot.majorStraight ?? 0) > 0) {
         return { category: "majorStraight", label: served ? "¡ESCALERA SERVIDA!" : "¡Escalera Mayor!", score: pot.majorStraight!, isServed: served, tier: "good" };
     }
-    if ((pot.minorStraight ?? 0) > 0) {
+    if (variants.minorStraight && isOpen("minorStraight") && (pot.minorStraight ?? 0) > 0) {
         return { category: "minorStraight", label: served ? "¡Escalera Menor Servida!" : "Escalera Menor", score: pot.minorStraight!, isServed: served, tier: "good" };
     }
     return null;

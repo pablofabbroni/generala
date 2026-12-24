@@ -85,49 +85,73 @@ export default function GamePage() {
   }, [activePlayerId, gameMode, activePlayer?.isCPU, isCPUMoving]);
 
   // Lógica de turnos de la CPU (solo en modo digital)
+  // Importante: NO incluir isCPUMoving ni dice en las dependencias para evitar cancelar el turno al iniciar
   React.useEffect(() => {
-    if (gameMode !== "digital") return;
-    if (phase === "playing" && activePlayer?.isCPU && !isCPUMoving) {
-      setCountdown(null);
-      let cancelled = false;
+    if (gameMode !== "digital" || phase !== "playing") {
+      setIsCPUMoving(false);
+      return;
+    }
 
-      const runCPUMove = async () => {
-        setIsCPUMoving(true);
-        await new Promise((r) => setTimeout(r, 1100));
+    const currentPlayer = players.find((p) => p.id === activePlayerId) || players[0];
+    if (!currentPlayer?.isCPU) {
+      setIsCPUMoving(false);
+      return;
+    }
+
+    setCountdown(null);
+    let cancelled = false;
+
+    const runCPUMove = async () => {
+      setIsCPUMoving(true);
+      try {
+        await new Promise((r) => setTimeout(r, 950));
         if (cancelled) return;
 
+        // Leer siempre el estado más reciente del store
+        const state = useGameStore.getState();
+        const cpu = state.players.find((p) => p.id === state.activePlayerId);
+        if (!cpu?.isCPU || state.phase !== "playing" || state.gameMode !== "digital") return;
+
         const move = getCPUMove(
-          dice,
-          rollsLeft,
-          scores[activePlayer.id] || {},
-          activePlayer.difficulty || "medium",
-          variants
+          state.dice,
+          state.rollsLeft,
+          state.scores[cpu.id] || {},
+          cpu.difficulty || "medium",
+          state.variants
         );
 
         if (move.action === "roll") {
           const desired = new Set(move.lockIndices ?? []);
           let toggled = false;
-          for (let i = 0; i < dice.length; i++) {
-            const shouldLock = desired.has(i);
-            if (dice[i].locked !== shouldLock && rollsLeft < 3) {
-              toggleDieLock(i);
-              toggled = true;
+          if (state.rollsLeft < 3) {
+            for (let i = 0; i < state.dice.length; i++) {
+              const shouldLock = desired.has(i);
+              if (state.dice[i].locked !== shouldLock) {
+                state.toggleDieLock(i);
+                toggled = true;
+              }
             }
           }
           if (toggled) {
             playSound("diceLock");
-            await new Promise((r) => setTimeout(r, 420));
+            await new Promise((r) => setTimeout(r, 450));
           }
-          if (!cancelled) rollDice();
+          if (!cancelled) {
+            useGameStore.getState().rollDice();
+          }
         } else if (move.action === "select" && move.category) {
-          const potScores = calculatePotentialScores(dice, scores[activePlayer.id] || {}, rollsLeft);
+          const potScores = calculatePotentialScores(
+            state.dice,
+            state.scores[cpu.id] || {},
+            state.rollsLeft
+          );
           const scoreValue = potScores[move.category] ?? 0;
 
           playSound("scoreSelect");
-          selectCategory(move.category);
+          state.selectCategory(move.category);
 
           setCpuNotification({
-            playerName: activePlayer.name,
+            playerName: cpu.name,
             category: move.category,
             score: scoreValue,
             visible: true,
@@ -137,30 +161,16 @@ export default function GamePage() {
             setCpuNotification((prev) => (prev ? { ...prev, visible: false } : null));
           }, 2400);
         }
-
+      } finally {
         if (!cancelled) setIsCPUMoving(false);
-      };
+      }
+    };
 
-      void runCPUMove();
-      return () => {
-        cancelled = true;
-      };
-    }
-  }, [
-    phase,
-    activePlayerId,
-    rollsLeft,
-    dice,
-    isCPUMoving,
-    activePlayer,
-    scores,
-    variants,
-    rollDice,
-    selectCategory,
-    toggleDieLock,
-    playSound,
-    gameMode,
-  ]);
+    void runCPUMove();
+    return () => {
+      cancelled = true;
+    };
+  }, [gameMode, phase, activePlayerId, rollsLeft, players, playSound]);
 
   // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual)
   React.useEffect(() => {
@@ -314,6 +324,7 @@ export default function GamePage() {
               <DiceTray
                 dice={dice}
                 rollsLeft={rollsLeft}
+                variants={variants}
                 scorecard={activeScorecard}
                 onRoll={rollDice}
                 onToggleLock={toggleDieLock}

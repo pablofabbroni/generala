@@ -50,7 +50,11 @@ export function PlayerCard({ player, onChange }: { player: Player; onChange: (pa
                 const players = useGameStore.getState().players;
                 const idx = players.findIndex(p => p.id === player.id);
                 const defaultName = v ? `CPU ${idx + 1}` : `Jugador ${idx + 1}`;
-                onChange({ isCPU: v, name: defaultName });
+                onChange({
+                  isCPU: v,
+                  name: defaultName,
+                  difficulty: v ? (player.difficulty || "medium") : undefined,
+                });
               }}
             />
           </div>
