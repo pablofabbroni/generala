@@ -299,6 +299,9 @@ export function Dice3DTable({
             renderer.shadowMap.type = THREE.PCFSoftShadowMap;
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.08;
+            renderer.domElement.style.width = "100%";
+            renderer.domElement.style.height = "100%";
+            renderer.domElement.style.display = "block";
             container.appendChild(renderer.domElement);
 
             const pmrem = new THREE.PMREMGenerator(renderer);
@@ -306,8 +309,20 @@ export function Dice3DTable({
             scene.environment = envRT.texture;
             scene.environmentIntensity = 0.55;
 
-            // 2. Cámara en ángulo profesional de casino (~58° en picado, con verdadera profundidad 3D)
-            const camera = new THREE.PerspectiveCamera(42, 16 / 10, 0.1, 60);
+            // 2. Cámara con encuadre matemático exacto por bounding box (funciona en cualquier PC y móvil)
+            const camera = new THREE.PerspectiveCamera(40, 4 / 3, 0.1, 80);
+            const tableTarget = new THREE.Vector3(0, 0.08, -0.05);
+            const tableCorners = [
+                new THREE.Vector3(-5.55, 0, -4.22),
+                new THREE.Vector3(5.55, 0, -4.22),
+                new THREE.Vector3(-5.55, 0, 4.12),
+                new THREE.Vector3(5.55, 0, 4.12),
+                new THREE.Vector3(-5.55, 1.35, -4.22),
+                new THREE.Vector3(5.55, 1.35, -4.22),
+                new THREE.Vector3(-5.55, 1.35, 4.12),
+                new THREE.Vector3(5.55, 1.35, 4.12),
+            ];
+            const projectedCorner = new THREE.Vector3();
 
             const updateCameraLayout = (width: number, height: number) => {
                 const safeW = Math.max(1, width);
@@ -315,12 +330,39 @@ export function Dice3DTable({
                 renderer.setSize(safeW, safeH, false);
                 const aspect = safeW / safeH;
                 camera.aspect = aspect;
-
-                // Ajustar distancia automáticamente en pantallas angostas para que los 5 slots entren completos
-                const zoomFactor = aspect < 1.32 ? 1.32 / Math.max(0.75, aspect) : 1;
-                camera.position.set(0, 9.4 * zoomFactor, 5.85 * zoomFactor);
-                camera.lookAt(0, 0, -0.05);
                 camera.updateProjectionMatrix();
+
+                // Ángulo ligeramente más vertical en pantallas angostas para facilitar el toque con el dedo
+                const pitchDeg = aspect < 1.2 ? 62 : 57;
+                const pitchRad = THREE.MathUtils.degToRad(pitchDeg);
+                const dirY = Math.sin(pitchRad);
+                const dirZ = Math.cos(pitchRad);
+
+                // Búsqueda binaria exacta para que las 8 esquinas de la mesa llenen el 96% del viewport sin recortes
+                let lo = 6.0;
+                let hi = 28.0;
+                for (let iter = 0; iter < 16; iter++) {
+                    const mid = (lo + hi) * 0.5;
+                    camera.position.set(0, tableTarget.y + dirY * mid, tableTarget.z + dirZ * mid);
+                    camera.lookAt(tableTarget);
+                    camera.updateMatrixWorld(true);
+
+                    let maxExtent = 0;
+                    for (const c of tableCorners) {
+                        projectedCorner.copy(c).project(camera);
+                        maxExtent = Math.max(maxExtent, Math.abs(projectedCorner.x), Math.abs(projectedCorner.y));
+                    }
+
+                    if (maxExtent > 0.96) {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+
+                camera.position.set(0, tableTarget.y + dirY * hi, tableTarget.z + dirZ * hi);
+                camera.lookAt(tableTarget);
+                camera.updateMatrixWorld(true);
             };
 
             updateCameraLayout(container.clientWidth, container.clientHeight);
@@ -346,6 +388,18 @@ export function Dice3DTable({
             const rimLight = new THREE.PointLight(0xf59e0b, 12, 18);
             rimLight.position.set(-4.5, 4.2, -3.5);
             scene.add(rimLight);
+
+            // Superficie oscura exterior alrededor de la mesa para evitar bordes vacíos en cualquier aspecto
+            const surroundGeo = new THREE.PlaneGeometry(40, 40);
+            const surroundMat = new THREE.MeshStandardMaterial({
+                color: 0x0b0705,
+                roughness: 0.85,
+                metalness: 0.05,
+            });
+            const surroundMesh = new THREE.Mesh(surroundGeo, surroundMat);
+            surroundMesh.rotation.x = -Math.PI / 2;
+            surroundMesh.position.y = -0.02;
+            scene.add(surroundMesh);
 
             // 4. Mesa de Casino 3D (Paño + Paredes de Caoba + Riel Superior de Bronce con 5 Casilleros)
             const feltTex = createFeltTexture();
@@ -477,6 +531,8 @@ export function Dice3DTable({
 
             // 6. Geometría y Texturas PBR Compartidas de los 5 Dados 3D de Marfil
             const dieGeo = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, 0.14);
+            const hitBoxGeo = new THREE.BoxGeometry(DIE_SIZE * 1.24, DIE_SIZE * 1.24, DIE_SIZE * 1.24);
+            const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
             const decalGeo = new THREE.PlaneGeometry(0.7, 0.7);
             const faceDecalMats: Record<number, THREE.MeshStandardMaterial> = {};
             const disposableTextures: THREE.Texture[] = [feltTex];
@@ -539,7 +595,12 @@ export function Dice3DTable({
                 cubeMesh.receiveShadow = true;
                 cubeMesh.userData.dieIndex = i;
                 group.add(cubeMesh);
-                pickTargets.push(cubeMesh);
+
+                // Hitbox invisible un 24% más amplio para que tocar dados con el dedo en móvil sea súper cómodo
+                const hitMesh = new THREE.Mesh(hitBoxGeo, hitBoxMat);
+                hitMesh.userData.dieIndex = i;
+                group.add(hitMesh);
+                pickTargets.push(hitMesh);
 
                 for (const fc of faceConfigs) {
                     const plane = new THREE.Mesh(decalGeo, faceDecalMats[fc.val]);
@@ -927,6 +988,10 @@ export function Dice3DTable({
                 resetToRestRef.current = null;
 
                 dieGeo.dispose();
+                hitBoxGeo.dispose();
+                hitBoxMat.dispose();
+                surroundGeo.dispose();
+                surroundMat.dispose();
                 decalGeo.dispose();
                 floorGeo.dispose();
                 floorMat.dispose();

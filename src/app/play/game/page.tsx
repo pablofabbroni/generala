@@ -1,14 +1,12 @@
 "use client";
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
-import { ArrowLeft, Calculator, Dices, RotateCcw, Undo2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Calculator, RotateCcw, Undo2, Volume2, VolumeX } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useGameStore } from "@/store/gameStore";
 import { ScoreTable } from "@/components/game/ScoreTable";
-import { TotalsBar } from "@/components/game/TotalsBar";
 import { getRanking } from "@/lib/scoring";
 import { DiceTray } from "@/components/game/DiceTray";
-import { TurnIndicator } from "@/components/game/TurnIndicator";
 import { GameOverModal } from "@/components/game/GameOverModal";
 import { Modal } from "@/components/ui/Modal";
 import { ScoreModal } from "@/components/game/ScoreModal";
@@ -57,7 +55,6 @@ export default function GamePage() {
   const [autoTimerEnabled, setAutoTimerEnabled] = React.useState(true);
   const [countdown, setCountdown] = React.useState<number | null>(null);
 
-  // CPU score notification state
   const [cpuNotification, setCpuNotification] = React.useState<{
     playerName: string;
     category: string;
@@ -67,7 +64,6 @@ export default function GamePage() {
 
   const gameTopRef = React.useRef<HTMLDivElement>(null);
 
-  // Inicializar partida si estaba en setup
   React.useEffect(() => {
     if (phase === "setup") {
       startGame();
@@ -77,7 +73,6 @@ export default function GamePage() {
   const activePlayer = players.find((p) => p.id === activePlayerId) || players[0];
   const isUserTurn = Boolean(activePlayer && !activePlayer.isCPU);
 
-  // Auto-scroll en mobile cuando la CPU toma el turno (solo digital)
   React.useEffect(() => {
     if (gameMode !== "digital") return;
     if (activePlayer?.isCPU && !isCPUMoving) {
@@ -89,7 +84,6 @@ export default function GamePage() {
   }, [activePlayerId, gameMode, activePlayer?.isCPU, isCPUMoving]);
 
   // Lógica de turnos de la CPU (solo en modo digital)
-  // Importante: NO incluir isCPUMoving ni dice en las dependencias para evitar cancelar el turno al iniciar
   React.useEffect(() => {
     if (gameMode !== "digital" || phase !== "playing") {
       setIsCPUMoving(false);
@@ -108,11 +102,9 @@ export default function GamePage() {
     const runCPUMove = async () => {
       setIsCPUMoving(true);
       try {
-        // Dar tiempo a que los dados terminen de rodar y asentarse antes del siguiente paso de la CPU
-        await new Promise((r) => setTimeout(r, rollsLeft === 3 ? 750 : 1250));
+        await new Promise((r) => setTimeout(r, rollsLeft === 3 ? 650 : 1100));
         if (cancelled) return;
 
-        // Leer siempre el estado más reciente del store
         const state = useGameStore.getState();
         const cpu = state.players.find((p) => p.id === state.activePlayerId);
         if (!cpu?.isCPU || state.phase !== "playing" || state.gameMode !== "digital") return;
@@ -142,7 +134,6 @@ export default function GamePage() {
             await new Promise((r) => setTimeout(r, 450));
           }
           if (!cancelled) {
-            // Pedir al motor 3D físico que lance los dados sueltos de la CPU
             setRollRequestId((n) => n + 1);
           }
         } else if (move.action === "select" && move.category) {
@@ -178,7 +169,7 @@ export default function GamePage() {
     };
   }, [gameMode, phase, activePlayerId, rollsLeft, players, playSound]);
 
-  // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual, pausado mientras ruedan los dados)
+  // Temporizador de 10s EXCLUSIVO para modo digital (NUNCA en Anotador manual)
   React.useEffect(() => {
     const shouldRunTimer =
       gameMode === "digital" &&
@@ -206,7 +197,6 @@ export default function GamePage() {
     return () => clearInterval(interval);
   }, [gameMode, autoTimerEnabled, phase, isUserTurn, rollsLeft, activePlayerId, isDiceRolling, modal]);
 
-  // Auto-lanzamiento 3D real al llegar a 0 (solo modo digital)
   React.useEffect(() => {
     if (gameMode === "digital" && autoTimerEnabled && countdown === 0 && isUserTurn && rollsLeft > 0 && !isDiceRolling) {
       setRollRequestId((n) => n + 1);
@@ -220,8 +210,13 @@ export default function GamePage() {
     [activePlayer, scores]
   );
 
-  // Memoizar por los VALORES de los dados (no por locked), y ocultar preview mientras los dados aún están rodando
   const diceValuesKey = dice.map((d) => d.value).join("-");
+  const currentDiceValues = React.useMemo(
+    () => (!isAnalog && isUserTurn && rollsLeft < 3 && !isDiceRolling ? dice.map((d) => d.value) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isAnalog, isUserTurn, rollsLeft, isDiceRolling, diceValuesKey]
+  );
+
   const potentialScores = React.useMemo(
     () =>
       !isAnalog && isUserTurn && rollsLeft < 3 && !isDiceRolling
@@ -267,7 +262,6 @@ export default function GamePage() {
 
   return (
     <TableFelt>
-      {/* Notificación de jugada de la CPU */}
       {cpuNotification && !isAnalog && (
         <CPUScoreNotification
           playerName={cpuNotification.playerName}
@@ -277,38 +271,68 @@ export default function GamePage() {
         />
       )}
 
-      <div ref={gameTopRef} className="mx-auto max-w-[1440px] space-y-5 pb-12">
-        {/* Barra superior de mesa */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      {/* En PC (lg+) ocupa exactamente el viewport restante sin scroll de página */}
+      <div
+        ref={gameTopRef}
+        className={cn(
+          "mx-auto max-w-[1440px] flex flex-col gap-2.5 lg:gap-3",
+          !isAnalog ? "lg:h-[calc(100vh-5.75rem)]" : "max-w-2xl pb-10"
+        )}
+      >
+        {/* Barra Superior Unificada y Compacta (Salir + Turno Activo + Controles) */}
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <Button
               variant="ghost"
               size="sm"
               onClick={() => setShowExitConfirm(true)}
-              className="bg-black/35 hover:bg-black/55 border border-white/10"
+              className="h-9 px-2.5 sm:px-3 bg-zinc-900/80 hover:bg-zinc-800 border border-white/10 shrink-0"
             >
-              <ArrowLeft className="mr-1.5 h-4 w-4" />
-              Salir
+              <ArrowLeft className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">Salir</span>
             </Button>
 
-            <div className="hidden sm:inline-flex items-center gap-2 rounded-full border border-amber-500/25 bg-black/35 px-3.5 py-1.5 text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
-              {isAnalog ? <Calculator className="h-3.5 w-3.5" /> : <Dices className="h-3.5 w-3.5" />}
-              {isAnalog ? "Anotador Físico" : "Mesa Casino"}
-            </div>
+            {/* Indicador de Turno integrado en la barra para ahorrar altura en PC y móvil */}
+            {activePlayer && (
+              <div className="flex items-center gap-2 rounded-full border border-white/10 bg-zinc-900/85 px-3 py-1.5 min-w-0">
+                <span
+                  className="h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: activePlayer.color }}
+                />
+                <span className="text-[10px] font-bold uppercase tracking-widest text-white/40 hidden sm:inline">
+                  Turno
+                </span>
+                <span className="text-xs font-black text-white uppercase tracking-tight truncate max-w-[120px] sm:max-w-[180px]">
+                  {activePlayer.name}
+                </span>
+                {activePlayer.isCPU && (
+                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-400 uppercase shrink-0">
+                    CPU
+                  </span>
+                )}
+              </div>
+            )}
+
+            {isAnalog && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-amber-500/25 bg-amber-500/10 px-3 py-1 text-[10px] font-black uppercase tracking-widest text-amber-300">
+                <Calculator className="h-3 w-3" />
+                Anotador
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isAnalog && (
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => undoLastScore()}
                 disabled={scoreHistory.length === 0}
-                className="border border-white/10 bg-black/35 hover:bg-black/55"
+                className="h-9 px-2.5 sm:px-3 border border-white/10 bg-zinc-900/80 hover:bg-zinc-800"
                 title="Deshacer último puntaje"
               >
-                <Undo2 className="mr-1.5 h-4 w-4" />
-                Deshacer
+                <Undo2 className="h-4 w-4 sm:mr-1.5" />
+                <span className="hidden sm:inline">Deshacer</span>
               </Button>
             )}
 
@@ -318,7 +342,7 @@ export default function GamePage() {
                 size="sm"
                 onClick={() => toggleMute()}
                 className={cn(
-                  "border border-white/10 bg-black/35 hover:bg-black/55",
+                  "h-9 w-9 p-0 border border-white/10 bg-zinc-900/80 hover:bg-zinc-800",
                   isMuted ? "text-white/40" : "text-amber-400"
                 )}
                 title={isMuted ? "Activar sonido" : "Silenciar"}
@@ -331,28 +355,25 @@ export default function GamePage() {
               variant="secondary"
               size="sm"
               onClick={() => startGame()}
-              className="border border-white/10 bg-black/35 hover:bg-black/55"
+              className="h-9 px-2.5 sm:px-3 border border-white/10 bg-zinc-900/80 hover:bg-zinc-800"
+              title="Reiniciar partida"
             >
-              <RotateCcw className="mr-1.5 h-4 w-4" />
-              Reiniciar
+              <RotateCcw className="h-4 w-4 sm:mr-1.5" />
+              <span className="hidden sm:inline">Reiniciar</span>
             </Button>
           </div>
         </div>
 
-        {/* Layout Principal */}
+        {/* Layout Principal Responsive: Stack compacto en móvil, Split 100%-viewport en PC */}
         <div
           className={cn(
-            "grid grid-cols-1 gap-6 items-start",
-            !isAnalog ? "lg:grid-cols-12" : "max-w-3xl mx-auto w-full"
+            "grid grid-cols-1 gap-3 lg:gap-4 flex-1 min-h-0",
+            !isAnalog ? "lg:grid-cols-12" : "w-full"
           )}
         >
-          {/* Zona de Dados (solo en modo Digital) */}
+          {/* Zona 3D (PC: 7-8 cols alto completo | Móvil: bloque 4:3 compacto arriba) */}
           {!isAnalog && (
-            <div className="lg:col-span-7 space-y-4">
-              <div className="flex items-center justify-between">
-                {activePlayer && <TurnIndicator activePlayer={activePlayer} isCPU={isCPUMoving} />}
-              </div>
-
+            <div className="lg:col-span-7 xl:col-span-8 flex flex-col min-h-0">
               <DiceTray
                 dice={dice}
                 lockOrder={lockOrder}
@@ -373,14 +394,8 @@ export default function GamePage() {
             </div>
           )}
 
-          {/* Planilla y Marcador */}
-          <div className={cn("space-y-4", !isAnalog ? "lg:col-span-5" : "w-full")}>
-            {isAnalog && activePlayer && (
-              <div className="flex justify-center">
-                <TurnIndicator activePlayer={activePlayer} />
-              </div>
-            )}
-
+          {/* Planilla con Totales integrados */}
+          <div className={cn("flex flex-col min-h-0", !isAnalog ? "lg:col-span-5 xl:col-span-4" : "w-full")}>
             <ScoreTable
               players={players}
               scores={scores}
@@ -389,9 +404,8 @@ export default function GamePage() {
               editable={isAnalog}
               potentialScores={potentialScores}
               onCellClick={handleCellClick}
+              currentDiceValues={currentDiceValues}
             />
-
-            <TotalsBar players={players} scores={scores} variants={variants} />
           </div>
         </div>
 
